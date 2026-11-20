@@ -79,7 +79,7 @@ export default function PublicNav({ onItemClick, className }: PublicNavProps) {
               onTouchStart={() => router.prefetch(item.href)}
               onClick={onItemClick}
               className={cn(
-                'transition-all duration-200 ease-out whitespace-nowrap flex items-center justify-center gap-1.5 rounded-full font-black tracking-wide active:scale-95 touch-target min-h-[40px] px-2.5 sm:px-4 py-1.5 sm:py-2 shrink-0',
+                'transition-all duration-200 ease-out whitespace-nowrap flex items-center justify-center gap-1.5 rounded-full font-black tracking-wide active:scale-95 touch-target min-h-[40px] px-2.5 md:px-3 lg:px-4 py-1.5 sm:py-2 shrink-0',
                 isActive
                   ? 'bg-[#FFFF00] text-[#08088F] shadow-md'
                   : 'text-white hover:text-[#FFFF00] hover:bg-white/10'
