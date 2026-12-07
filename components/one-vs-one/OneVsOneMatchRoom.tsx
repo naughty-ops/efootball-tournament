@@ -60,7 +60,12 @@ export default function OneVsOneMatchRoom({
 }: OneVsOneMatchRoomProps) {
   const router = useRouter();
   // Matchmaking elapsed timer (when status is 'waiting')
-  const [elapsed, setElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState(() =>
+    match.created_at
+      ? Math.max(0, Math.floor((Date.now() - new Date(match.created_at).getTime()) / 1000))
+      : 0
+  );
+  const expiryRefreshTriggeredRef = useRef(false);
   const [isCancellingQueue, setIsCancellingQueue] = useState(false);
   const [queueCancelError, setQueueCancelError] = useState<string | null>(null);
   const [copiedMatchLink, setCopiedMatchLink] = useState(false);
@@ -102,14 +107,28 @@ export default function OneVsOneMatchRoom({
   const isMyReady = myPlayer?.ready_status === 'ready';
   const isOpponentReady = opponent?.ready_status === 'ready';
 
-  // Live timer for matchmaking in room
+  // Live timer for matchmaking in room (anchored to created_at & triggers cleanup on expiry)
   useEffect(() => {
     if (match.status !== 'waiting') return;
-    const timer = setInterval(() => {
-      setElapsed((prev) => prev + 1);
-    }, 1000);
+    expiryRefreshTriggeredRef.current = false;
+
+    const updateElapsed = () => {
+      const createdMs = match.created_at ? new Date(match.created_at).getTime() : Date.now();
+      setElapsed(Math.max(0, Math.floor((Date.now() - createdMs) / 1000)));
+
+      if (match.expires_at && !expiryRefreshTriggeredRef.current) {
+        const expiresMs = new Date(match.expires_at).getTime();
+        if (Date.now() >= expiresMs) {
+          expiryRefreshTriggeredRef.current = true;
+          onRefreshRequested();
+        }
+      }
+    };
+
+    updateElapsed();
+    const timer = setInterval(updateElapsed, 1000);
     return () => clearInterval(timer);
-  }, [match.status]);
+  }, [match.status, match.created_at, match.expires_at, onRefreshRequested]);
 
   const formatElapsed = (sec: number) => {
     const mins = Math.floor(sec / 60);
@@ -138,7 +157,7 @@ export default function OneVsOneMatchRoom({
       typeof window !== 'undefined'
         ? window.location.origin
         : 'https://www.e-football.in';
-    const url = `${origin}/dashboard/matches?joinMatch=${match.match_code}`;
+    const url = `${origin}/dashboard/matches?mode=1v1&joinMatch=${encodeURIComponent(match.match_code)}`;
     navigator.clipboard.writeText(url);
     setCopiedMatchLink(true);
     setTimeout(() => setCopiedMatchLink(false), 2000);
@@ -155,7 +174,7 @@ export default function OneVsOneMatchRoom({
       typeof window !== 'undefined'
         ? window.location.origin
         : 'https://www.e-football.in';
-    const matchUrl = `${origin}/dashboard/matches?joinMatch=${match.match_code}`;
+    const matchUrl = `${origin}/dashboard/matches?mode=1v1&joinMatch=${encodeURIComponent(match.match_code)}`;
     const text = `⚔️ *eFootball 1v1 Arena Challenge!* ⚔️\n\nI created a match room! Join my room now:\n\n🏆 *Tier:* ${
       match.card?.name || '1v1 Arena'
     }\n💰 *Entry:* ₹${match.card?.entry_amount || 0} | *Prize:* ₹${
@@ -320,7 +339,7 @@ export default function OneVsOneMatchRoom({
         {/* Status Badge & Room Header Actions */}
         <div className="flex items-center gap-2 flex-wrap">
           {match.status === 'waiting' && (
-            <div className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#050524] border border-[#1E1EF5]/40 text-white shadow-md">
+            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-2xl sm:rounded-full bg-[#050524] border border-[#1E1EF5]/40 text-white shadow-md max-w-full flex-wrap">
               <div className="relative shrink-0 flex items-center justify-center w-4 h-4">
                 <svg
                   className="w-full h-full animate-spin text-white"
@@ -405,7 +424,7 @@ export default function OneVsOneMatchRoom({
       </Card>
 
       {/* Animated Match Lifecycle Stepper */}
-      <div className="relative p-3 sm:p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm overflow-hidden">
+      <div className="relative p-3 sm:p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
         {/* Background track line */}
         <div className="absolute top-1/2 left-6 right-6 sm:left-12 sm:right-12 -translate-y-1/2 h-1 bg-white/10 rounded-full z-0 hidden min-[400px]:block">
           <div
@@ -453,26 +472,26 @@ export default function OneVsOneMatchRoom({
 
       {/* 2. Premium Head-to-Head Animated VS Section */}
       <div className="relative">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 items-stretch">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-3 md:gap-4 items-stretch">
           {/* You (Player A) */}
           <Card
-            className={`rounded-[24px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border p-4 sm:p-5 text-white flex items-center justify-between shadow-xl relative overflow-hidden transition-all duration-300 ${
+            className={`rounded-[24px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border p-4 sm:p-5 text-white flex items-center justify-between gap-2.5 shadow-xl relative overflow-hidden transition-all duration-300 min-w-0 ${
               isMyReady || match.status === 'waiting' ? 'border-[#00E676]/60 shadow-[#00E676]/15' : 'border-white/15'
             }`}
           >
-            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
               <div className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/35 flex items-center justify-center text-[#00E676] font-black text-sm shrink-0 shadow-sm shadow-[#00E676]/20">
                 P{match.userPosition || 1}
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider block">
                   {match.status === 'waiting' ? 'Host (You)' : 'You'}
                 </span>
-                <span className="text-sm sm:text-base md:text-lg font-black font-display uppercase tracking-wider text-[#FFFF00] block truncate max-w-[130px] sm:max-w-[200px] md:max-w-none">
+                <span className="text-sm sm:text-base md:text-lg font-black font-display uppercase tracking-wider text-[#FFFF00] block truncate">
                   {myPlayer?.profile?.display_name || userDisplayName || 'Player'}
                 </span>
                 {myPlayer?.profile?.efootball_id ? (
-                  <span className="text-xs font-mono text-[#00E676] block truncate max-w-[130px] sm:max-w-[200px] md:max-w-none">
+                  <span className="text-xs font-mono text-[#00E676] block truncate">
                     {myPlayer.profile.efootball_id}
                   </span>
                 ) : (
@@ -481,7 +500,7 @@ export default function OneVsOneMatchRoom({
               </div>
             </div>
             <span
-              className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 border transition-all ${
+              className={`px-2.5 sm:px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 border transition-all ${
                 match.status === 'waiting'
                   ? 'bg-[#00E676]/20 text-[#00E676] border-[#00E676]/40 shadow-sm'
                   : isMyReady
@@ -489,9 +508,52 @@ export default function OneVsOneMatchRoom({
                   : 'bg-white/10 text-white/70 border-white/20 animate-pulse'
               }`}
             >
-              {match.status === 'waiting' ? 'In Room • Host ✓' : isMyReady ? 'Ready ✓' : 'Not Ready'}
+              {match.status === 'waiting' ? 'Host ✓' : isMyReady ? 'Ready ✓' : 'Not Ready'}
             </span>
           </Card>
+
+          {/* Desktop/Tablet-Only Centered Animated VS Element (Dedicated Center Column - Zero Overlap) */}
+          <div className="hidden md:flex items-center justify-center px-1 shrink-0">
+            {match.status === 'waiting' ? (
+              <div className="relative flex flex-col items-center justify-center">
+                <div className="relative h-14 w-14 rounded-2xl bg-[#080838] border-2 border-[#FFFF00] flex items-center justify-center shadow-[0_0_20px_rgba(255,255,0,0.45)]">
+                  <div className="w-7 h-7">
+                    <svg
+                      className="w-full h-full animate-spin text-[#FFFF00]"
+                      viewBox="0 0 38 38"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <circle cx="19" cy="4" r="2.5" fill="currentColor" fillOpacity="1" />
+                      <circle cx="26.5" cy="6" r="2.5" fill="currentColor" fillOpacity="0.9" />
+                      <circle cx="32" cy="11.5" r="2.5" fill="currentColor" fillOpacity="0.8" />
+                      <circle cx="34" cy="19" r="2.5" fill="currentColor" fillOpacity="0.7" />
+                      <circle cx="32" cy="26.5" r="2.5" fill="currentColor" fillOpacity="0.6" />
+                      <circle cx="26.5" cy="32" r="2.5" fill="currentColor" fillOpacity="0.5" />
+                      <circle cx="19" cy="34" r="2.5" fill="currentColor" fillOpacity="0.4" />
+                      <circle cx="11.5" cy="32" r="2.5" fill="currentColor" fillOpacity="0.3" />
+                      <circle cx="6" cy="26.5" r="2.5" fill="currentColor" fillOpacity="0.2" />
+                      <circle cx="4" cy="19" r="2.5" fill="currentColor" fillOpacity="0.15" />
+                      <circle cx="6" cy="11.5" r="2.5" fill="currentColor" fillOpacity="0.1" />
+                      <circle cx="11.5" cy="6" r="2.5" fill="currentColor" fillOpacity="0.08" />
+                    </svg>
+                  </div>
+                </div>
+                <div className="mt-1.5 flex items-center gap-1 bg-[#080838] px-2 py-0.5 rounded-full border border-[#FFFF00]/40 shadow-md">
+                  <span className="text-[9px] font-black uppercase text-[#FFFF00] tracking-wider">Searching</span>
+                  <span className="text-[9px] font-mono text-white/80">{formatElapsed(elapsed)}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="relative flex items-center justify-center">
+                <span className="absolute -inset-2 rounded-full bg-[#FF168B]/20 animate-ping opacity-60" />
+                <span className="absolute -inset-1 rounded-full bg-[#FF168B]/30 animate-pulse" />
+                <div className="relative h-12 w-12 rounded-2xl bg-[#080838] border-2 border-[#FF168B] flex items-center justify-center shadow-[0_0_25px_rgba(255,22,139,0.7)]">
+                  <span className="font-display font-black text-xl italic text-[#FF168B] tracking-wider">VS</span>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Mobile-Only VS Battle Divider between Card 1 and Card 2 */}
           {match.status === 'waiting' ? (
@@ -544,13 +606,13 @@ export default function OneVsOneMatchRoom({
 
           {/* Opponent (Player B / Searching Slot) */}
           {match.status === 'waiting' ? (
-            <Card className="rounded-[24px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-dashed border-[#FF168B]/40 hover:border-[#FF168B]/70 p-4 sm:p-5 text-white flex items-center justify-between shadow-xl relative overflow-hidden transition-all duration-300">
-              <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+            <Card className="rounded-[24px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-dashed border-[#FF168B]/40 hover:border-[#FF168B]/70 p-4 sm:p-5 text-white flex items-center justify-between gap-2.5 shadow-xl relative overflow-hidden transition-all duration-300 min-w-0">
+              <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
                 <div className="relative h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-[#FF168B]/15 border border-[#FF168B]/35 flex items-center justify-center text-[#FF168B] font-black text-sm shrink-0 shadow-sm shadow-pink-500/20">
                   <User className="h-5 w-5 text-[#FF168B] animate-pulse" />
                   <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-[#FF168B] animate-ping" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider block">Opponent Slot</span>
                   <span className="text-sm sm:text-base md:text-lg font-black font-display uppercase tracking-wider text-white block truncate">
                     Searching for Rival...
@@ -561,7 +623,7 @@ export default function OneVsOneMatchRoom({
                 </div>
               </div>
               <div className="flex flex-col items-end gap-1.5 shrink-0">
-                <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border bg-[#FF168B]/15 border-[#FF168B]/35 text-[#FF168B] animate-pulse">
+                <span className="px-2.5 sm:px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border bg-[#FF168B]/15 border-[#FF168B]/35 text-[#FF168B] animate-pulse">
                   Searching...
                 </span>
                 <Button
@@ -576,21 +638,21 @@ export default function OneVsOneMatchRoom({
             </Card>
           ) : (
             <Card
-              className={`rounded-[24px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border p-4 sm:p-5 text-white flex items-center justify-between shadow-xl relative overflow-hidden transition-all duration-300 ${
+              className={`rounded-[24px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border p-4 sm:p-5 text-white flex items-center justify-between gap-2.5 shadow-xl relative overflow-hidden transition-all duration-300 min-w-0 ${
                 isOpponentReady ? 'border-[#00E676]/60 shadow-[#00E676]/15' : 'border-white/15'
               }`}
             >
-              <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+              <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
                 <div className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-[#FF168B]/15 border border-[#FF168B]/35 flex items-center justify-center text-[#FF168B] font-black text-sm shrink-0 shadow-sm shadow-pink-500/20">
                   P{match.userPosition === 1 ? 2 : 1}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider block">Opponent</span>
-                  <span className="text-sm sm:text-base md:text-lg font-black font-display uppercase tracking-wider text-[#FFFF00] block truncate max-w-[130px] sm:max-w-[200px] md:max-w-none">
+                  <span className="text-sm sm:text-base md:text-lg font-black font-display uppercase tracking-wider text-[#FFFF00] block truncate">
                     {opponent?.profile?.display_name || 'Matched Player'}
                   </span>
                   {opponent?.profile?.efootball_id ? (
-                    <span className="text-xs font-mono text-white/80 block truncate max-w-[130px] sm:max-w-[200px] md:max-w-none">
+                    <span className="text-xs font-mono text-white/80 block truncate">
                       {opponent.profile.efootball_id}
                     </span>
                   ) : (
@@ -599,7 +661,7 @@ export default function OneVsOneMatchRoom({
                 </div>
               </div>
               <span
-                className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 border transition-all ${
+                className={`px-2.5 sm:px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 border transition-all ${
                   isOpponentReady
                     ? 'bg-[#00E676] text-[#08088F] border-[#00E676] shadow-sm shadow-[#00E676]/30'
                     : 'bg-white/10 text-white/70 border-white/20'
@@ -608,51 +670,6 @@ export default function OneVsOneMatchRoom({
                 {isOpponentReady ? 'Ready ✓' : 'Not Ready'}
               </span>
             </Card>
-          )}
-        </div>
-
-        {/* Desktop-Only Centered Animated VS Element / Matchmaking Loader */}
-        <div className="hidden md:flex absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 items-center justify-center z-20 pointer-events-none">
-          {match.status === 'waiting' ? (
-            <div className="relative flex flex-col items-center justify-center">
-              <span className="absolute -inset-3 rounded-full bg-[#1E1EF5]/25 animate-ping opacity-60" />
-              <span className="absolute -inset-1.5 rounded-full bg-[#FFFF00]/20 animate-pulse" />
-              <div className="relative h-14 w-14 rounded-2xl bg-[#080838] border-2 border-[#FFFF00] flex items-center justify-center shadow-[0_0_25px_rgba(255,255,0,0.5)]">
-                <div className="w-7 h-7">
-                  <svg
-                    className="w-full h-full animate-spin text-[#FFFF00]"
-                    viewBox="0 0 38 38"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <circle cx="19" cy="4" r="2.5" fill="currentColor" fillOpacity="1" />
-                    <circle cx="26.5" cy="6" r="2.5" fill="currentColor" fillOpacity="0.9" />
-                    <circle cx="32" cy="11.5" r="2.5" fill="currentColor" fillOpacity="0.8" />
-                    <circle cx="34" cy="19" r="2.5" fill="currentColor" fillOpacity="0.7" />
-                    <circle cx="32" cy="26.5" r="2.5" fill="currentColor" fillOpacity="0.6" />
-                    <circle cx="26.5" cy="32" r="2.5" fill="currentColor" fillOpacity="0.5" />
-                    <circle cx="19" cy="34" r="2.5" fill="currentColor" fillOpacity="0.4" />
-                    <circle cx="11.5" cy="32" r="2.5" fill="currentColor" fillOpacity="0.3" />
-                    <circle cx="6" cy="26.5" r="2.5" fill="currentColor" fillOpacity="0.2" />
-                    <circle cx="4" cy="19" r="2.5" fill="currentColor" fillOpacity="0.15" />
-                    <circle cx="6" cy="11.5" r="2.5" fill="currentColor" fillOpacity="0.1" />
-                    <circle cx="11.5" cy="6" r="2.5" fill="currentColor" fillOpacity="0.08" />
-                  </svg>
-                </div>
-              </div>
-              <div className="mt-1.5 flex items-center gap-1 bg-[#080838] px-2.5 py-0.5 rounded-full border border-[#FFFF00]/40 shadow-md">
-                <span className="text-[10px] font-black uppercase text-[#FFFF00] tracking-wider">Searching</span>
-                <span className="text-[10px] font-mono text-white/80">{formatElapsed(elapsed)}</span>
-              </div>
-            </div>
-          ) : (
-            <div className="relative flex items-center justify-center">
-              <span className="absolute -inset-2 rounded-full bg-[#FF168B]/20 animate-ping opacity-60" />
-              <span className="absolute -inset-1 rounded-full bg-[#FF168B]/30 animate-pulse" />
-              <div className="relative h-12 w-12 rounded-2xl bg-[#080838] border-2 border-[#FF168B] flex items-center justify-center shadow-[0_0_25px_rgba(255,22,139,0.7)]">
-                <span className="font-display font-black text-xl italic text-[#FF168B] tracking-wider">VS</span>
-              </div>
-            </div>
           )}
         </div>
       </div>
@@ -828,7 +845,7 @@ export default function OneVsOneMatchRoom({
               onClick={handleCancelMatchmaking}
               disabled={isCancellingQueue}
               variant="outline"
-              className="rounded-full border-red-500/50 hover:bg-red-500/20 text-red-400 hover:text-red-300 text-xs font-black uppercase tracking-wider h-10 px-5 gap-1.5 cursor-pointer transition-all"
+              className="w-full sm:w-auto whitespace-normal text-center rounded-full border-red-500/50 hover:bg-red-500/20 text-red-400 hover:text-red-300 text-xs font-black uppercase tracking-wider h-auto min-h-10 py-2.5 px-5 gap-1.5 cursor-pointer transition-all"
             >
               {isCancellingQueue ? (
                 <>
@@ -924,9 +941,9 @@ export default function OneVsOneMatchRoom({
       {/* Shared Room Display (Available after submission) */}
       {match.room_id && (
         <Card className="rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-white/15 p-6 sm:p-7 text-white shadow-xl space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs font-black uppercase tracking-wider text-[#FF168B] bg-[#FF168B]/15 border border-[#FF168B]/35 px-3 py-1 rounded-full flex items-center gap-1.5 shadow-sm shadow-pink-500/20">
-              <ShieldCheck className="h-4 w-4" />
+              <ShieldCheck className="h-4 w-4 shrink-0" />
               <span>eFootball Game Room Credentials</span>
             </span>
             <span className="text-[11px] text-white/60">Private to participants</span>
@@ -934,10 +951,10 @@ export default function OneVsOneMatchRoom({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Room ID Box */}
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
-              <div>
+            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="text-[10px] font-bold text-white/50 uppercase block">Room ID</span>
-                <span className="text-xl sm:text-2xl font-black font-mono text-[#FFFF00] tracking-wide">
+                <span className="text-lg sm:text-2xl font-black font-mono text-[#FFFF00] tracking-wide break-all block">
                   {match.room_id}
                 </span>
               </div>
@@ -945,7 +962,7 @@ export default function OneVsOneMatchRoom({
                 size="sm"
                 variant="ghost"
                 onClick={() => copyToClipboard(match.room_id!, 'id')}
-                className="rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/10 gap-1.5 cursor-pointer"
+                className="rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/10 gap-1.5 cursor-pointer shrink-0"
               >
                 {copiedRoomId ? (
                   <>
@@ -962,10 +979,10 @@ export default function OneVsOneMatchRoom({
             </div>
 
             {/* Room Password Box */}
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
-              <div>
+            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="text-[10px] font-bold text-white/50 uppercase block">Room Password</span>
-                <span className="text-xl sm:text-2xl font-black font-mono text-[#FFFF00] tracking-wide">
+                <span className="text-lg sm:text-2xl font-black font-mono text-[#FFFF00] tracking-wide break-all block">
                   {match.room_password || 'None'}
                 </span>
               </div>
@@ -974,7 +991,7 @@ export default function OneVsOneMatchRoom({
                   size="sm"
                   variant="ghost"
                   onClick={() => copyToClipboard(match.room_password!, 'pass')}
-                  className="rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/10 gap-1.5 cursor-pointer"
+                  className="rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/10 gap-1.5 cursor-pointer shrink-0"
                 >
                   {copiedPassword ? (
                     <>
@@ -1013,32 +1030,40 @@ export default function OneVsOneMatchRoom({
 
           {/* Readiness Actions */}
           {(match.status === 'room_submitted' || match.status === 'ready') && (
-            <div className="pt-3 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-white/15">
-              <p className="text-xs text-white/70">
-                Join the room in eFootball. When joined and ready to kickoff, click confirm below.
-              </p>
-              {!isMyReady ? (
-                <Button
-                  onClick={handleConfirmReady}
-                  disabled={isReadying}
-                  className="rounded-full text-xs font-black uppercase tracking-wider bg-[#FFFF00] hover:bg-[#E6E600] text-[#08088F] h-11 px-8 shadow-lg shadow-yellow-500/30 active:scale-95 transition-all cursor-pointer shrink-0 animate-pulse hover:animate-none"
-                >
-                  {isReadying ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin text-[#08088F] mr-2" />
-                      <span>Confirming...</span>
-                    </>
-                  ) : (
-                    <span className="flex items-center gap-1.5">
-                      <Check className="h-4 w-4" />
-                      <span>I Am Ready to Play</span>
-                    </span>
-                  )}
-                </Button>
-              ) : (
-                <div className="flex items-center gap-2 text-xs font-black text-[#00E676] bg-[#00E676]/15 border border-[#00E676]/30 px-4 py-2 rounded-full shadow-sm shadow-[#00E676]/20">
-                  <CheckCircle2 className="h-4 w-4 animate-bounce" />
-                  <span>You are ready! Waiting for opponent...</span>
+            <div className="pt-3 space-y-3 border-t border-white/15">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <p className="text-xs text-white/70">
+                  Join the room in eFootball. When joined and ready to kickoff, click confirm below.
+                </p>
+                {!isMyReady ? (
+                  <Button
+                    onClick={handleConfirmReady}
+                    disabled={isReadying}
+                    className="rounded-full text-xs font-black uppercase tracking-wider bg-[#FFFF00] hover:bg-[#E6E600] text-[#08088F] h-11 px-8 shadow-lg shadow-yellow-500/30 active:scale-95 transition-all cursor-pointer shrink-0 animate-pulse hover:animate-none"
+                  >
+                    {isReadying ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin text-[#08088F] mr-2" />
+                        <span>Confirming...</span>
+                      </>
+                    ) : (
+                      <span className="flex items-center gap-1.5">
+                        <Check className="h-4 w-4" />
+                        <span>I Am Ready to Play</span>
+                      </span>
+                    )}
+                  </Button>
+                ) : (
+                  <div className="flex items-center gap-2 text-xs font-black text-[#00E676] bg-[#00E676]/15 border border-[#00E676]/30 px-4 py-2 rounded-full shadow-sm shadow-[#00E676]/20">
+                    <CheckCircle2 className="h-4 w-4 animate-bounce" />
+                    <span>You are ready! Waiting for opponent...</span>
+                  </div>
+                )}
+              </div>
+              {readyError && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-red-400 font-bold">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{readyError}</span>
                 </div>
               )}
             </div>
@@ -1091,10 +1116,15 @@ export default function OneVsOneMatchRoom({
                 Submitted by {match.result.submitted_by === currentUserId ? 'You' : opponent?.profile?.display_name || 'Opponent'}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-white/50 uppercase font-bold tracking-wider">Score:</span>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="text-xs text-white/70 font-bold">
+                {match.players.find((p) => p.player_position === 1)?.profile?.display_name || 'Player 1'}
+              </span>
               <span className="text-2xl font-black font-display text-[#FFFF00] px-4 py-1.5 rounded-2xl bg-white/5 border border-white/15 shadow-inner">
                 {match.result.player_one_score} - {match.result.player_two_score}
+              </span>
+              <span className="text-xs text-white/70 font-bold">
+                {match.players.find((p) => p.player_position === 2)?.profile?.display_name || 'Player 2'}
               </span>
             </div>
           </div>
@@ -1238,20 +1268,20 @@ export default function OneVsOneMatchRoom({
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
+              <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 pt-2">
                 <Button
                   onClick={() => setShowDisputeModal(true)}
                   variant="outline"
-                  className="w-full sm:w-auto rounded-full text-xs font-black uppercase tracking-wider border-[#FF168B]/40 text-[#FF168B] hover:bg-[#FF168B]/10 h-11 px-5 cursor-pointer transition-all"
+                  className="w-full md:w-auto whitespace-normal text-center rounded-full text-xs font-black uppercase tracking-wider border-[#FF168B]/40 text-[#FF168B] hover:bg-[#FF168B]/10 h-auto min-h-11 py-2.5 px-5 cursor-pointer transition-all"
                 >
-                  <AlertTriangle className="h-4 w-4 mr-1.5" />
+                  <AlertTriangle className="h-4 w-4 mr-1.5 shrink-0" />
                   <span>Wrong Score / Dispute (Screenshot Required)</span>
                 </Button>
 
                 <Button
                   onClick={handleConfirmResult}
                   disabled={isConfirmingResult}
-                  className="w-full sm:w-auto rounded-full text-xs font-black uppercase tracking-wider bg-[#00E676] hover:bg-[#00C853] text-[#08088F] h-11 px-7 shadow-lg shadow-[#00E676]/25 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                  className="w-full md:w-auto whitespace-normal text-center rounded-full text-xs font-black uppercase tracking-wider bg-[#00E676] hover:bg-[#00C853] text-[#08088F] h-auto min-h-11 py-2.5 px-7 shadow-lg shadow-[#00E676]/25 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isConfirmingResult ? (
                     <span className="flex items-center gap-1.5">
@@ -1413,11 +1443,11 @@ export default function OneVsOneMatchRoom({
         <Card className="rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-red-500/40 p-6 sm:p-8 text-white shadow-2xl space-y-6">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
-            <div className="flex items-center gap-3.5">
+            <div className="flex items-start sm:items-center gap-3.5 min-w-0">
               <div className="h-12 w-12 rounded-2xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0 shadow-lg shadow-red-500/20">
                 <AlertTriangle className="h-6 w-6" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/40">
                     Dispute Active
@@ -1426,7 +1456,7 @@ export default function OneVsOneMatchRoom({
                     Case: #{match.dispute?.id ? match.dispute.id.slice(0, 8).toUpperCase() : match.match_code}
                   </span>
                 </div>
-                <h3 className="text-lg sm:text-xl font-black font-display uppercase tracking-wider text-white mt-1">
+                <h3 className="text-lg sm:text-xl font-black font-display uppercase tracking-wider text-white mt-1 break-words">
                   Dispute Registered Under Administrative Review
                 </h3>
               </div>

@@ -68,6 +68,9 @@ export async function joinOrCreateMatchAction(cardId: string): Promise<
 
     const supabase = await createClient();
 
+    // Ensure any expired waiting queue held by this user is cleaned up & refunded before matchmaking
+    await getUserActiveOneVsOneMatch(supabase, user.id);
+
     // Call atomic stored procedure
     const { data, error } = await (supabase.rpc as any)('join_or_create_one_vs_one_match', {
       p_card_id: cardId,
@@ -81,6 +84,7 @@ export async function joinOrCreateMatchAction(cardId: string): Promise<
     }
 
     revalidatePath('/dashboard/matches');
+    revalidatePath('/dashboard/wallet');
     return {
       success: true,
       data: {
@@ -417,6 +421,14 @@ export async function disputeMatchResultAction(formData: FormData): Promise<Acti
 
     let evidenceUrl: string | null = null;
     if (file && file.size > 0) {
+      const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
+      if (!validTypes.includes(file.type)) {
+        return { success: false, error: 'Supported screenshot formats: JPG, PNG, WEBP.' };
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        return { success: false, error: 'Screenshot file size exceeds 5MB limit.' };
+      }
+
       const fileExt = file.name.split('.').pop()?.toLowerCase() || 'png';
       const storagePath = `1v1/disputes/${matchId}/${user.id}_${Date.now()}.${fileExt}`;
       const adminClient = await getAdminOrAuthClient();
@@ -427,7 +439,11 @@ export async function disputeMatchResultAction(formData: FormData): Promise<Acti
         .from('payment-proofs')
         .upload(storagePath, buffer, { contentType: file.type, upsert: true });
 
-      if (!uploadErr) evidenceUrl = storagePath;
+      if (uploadErr) {
+        return { success: false, error: `Failed to upload dispute screenshot: ${uploadErr.message}` };
+      }
+
+      evidenceUrl = storagePath;
     }
 
     const supabase = await createClient();
@@ -837,6 +853,9 @@ export async function joinWaitingMatchByCodeAction(matchCode: string): Promise<
 
     const cleanCode = matchCode.trim().toUpperCase();
     const adminClient = await getAdminOrAuthClient();
+
+    // Ensure any expired waiting queue held by this user is cleaned up & refunded before joining
+    await getUserActiveOneVsOneMatch(adminClient, user.id);
 
     // Call atomic PostgreSQL stored procedure: locks match & player wallet, strictly checks balance, deducts fee, and pairs
     const { data: result, error: rpcErr } = await (adminClient.rpc as any)('join_waiting_match_by_code', {

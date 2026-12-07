@@ -41,12 +41,17 @@ export async function getActiveOneVsOneCards(
       const { createAdminClient } = await import('@/lib/supabase/admin');
       const adminClient = createAdminClient();
       const { data: activeMatches, error: matchErr } = await (adminClient.from('one_vs_one_matches') as any)
-        .select('card_id, status')
+        .select('card_id, status, expires_at')
         .in('status', ['waiting', 'matched', 'room_submitted', 'ready', 'in_progress', 'result_submitted']);
 
       if (!matchErr && activeMatches && Array.isArray(activeMatches)) {
-        for (const m of activeMatches as Array<{ card_id: string; status: string }>) {
+        const nowMs = Date.now();
+        for (const m of activeMatches as Array<{ card_id: string; status: string; expires_at?: string | null }>) {
           if (!m.card_id) continue;
+          // Exclude stale expired waiting queues from live card counters
+          if (m.status === 'waiting' && m.expires_at && new Date(m.expires_at).getTime() <= nowMs) {
+            continue;
+          }
           if (!countsByCard[m.card_id]) {
             countsByCard[m.card_id] = { total: 0, waiting: 0, inProgress: 0 };
           }
@@ -162,6 +167,8 @@ export async function getUserActiveOneVsOneMatch(
       .select('match_id, player_position, ready_status, joined_at, ready_at')
       .eq('user_id', userId)
       .eq('is_active', true)
+      .order('joined_at', { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (playerErr || !playerRecord) {
@@ -181,6 +188,37 @@ export async function getUserActiveOneVsOneMatch(
       .maybeSingle();
 
     if (matchErr || !matchData) {
+      return null;
+    }
+
+    // 2b. Self-heal stale expired waiting queues or terminal matches still marked active
+    const isExpiredWaiting =
+      matchData.status === 'waiting' &&
+      matchData.expires_at &&
+      new Date(matchData.expires_at).getTime() <= Date.now();
+    const isTerminalStatus = ['cancelled', 'expired', 'completed'].includes(matchData.status);
+
+    if (isExpiredWaiting || isTerminalStatus) {
+      if (isExpiredWaiting) {
+        await queryClient
+          .from('one_vs_one_matches')
+          .update({ status: 'expired', updated_at: new Date().toISOString() })
+          .eq('id', matchId)
+          .eq('status', 'waiting');
+        try {
+          await (queryClient.rpc as any)('refund_one_vs_one_entry', {
+            p_match_id: matchId,
+            p_user_id: matchData.created_by || userId,
+            p_reason: 'Matchmaking Expired',
+          });
+        } catch (refundErr) {
+          console.warn('[getUserActiveOneVsOneMatch] Refund on stale waiting expiry warning:', refundErr);
+        }
+      }
+      await queryClient
+        .from('one_vs_one_match_players')
+        .update({ is_active: false })
+        .eq('match_id', matchId);
       return null;
     }
 
@@ -247,11 +285,13 @@ export async function getUserActiveOneVsOneMatch(
       }
     }
 
-    // 6. Fetch dispute if open
+    // 6. Fetch latest dispute if present
     const { data: disputeData } = await queryClient
       .from('one_vs_one_disputes')
       .select('*')
       .eq('match_id', matchId)
+      .order('created_at', { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (disputeData && disputeData.evidence_url) {
@@ -347,7 +387,7 @@ export async function getUserOneVsOneMatchHistory(
       .eq('user_id', userId)
       .eq('is_active', false)
       .order('joined_at', { ascending: false })
-      .limit(limit);
+      .limit(limit * 3);
 
     if (pErr || !playerMatches || playerMatches.length === 0) {
       return { data: [], error: null };
@@ -363,60 +403,68 @@ export async function getUserOneVsOneMatchHistory(
         results:one_vs_one_results(*)
       `)
       .in('id', matchIds)
-      .order('created_at', { ascending: false });
+      .in('status', ['completed', 'disputed'])
+      .order('created_at', { ascending: false })
+      .limit(limit);
 
     if (mErr) {
       return { data: [], error: mErr.message };
     }
 
-    // Generate signed URLs for match result screenshots in history
-    if (matchesData && matchesData.length > 0) {
-      await Promise.all(
-        matchesData.map(async (m: any) => {
-          const r = Array.isArray(m.results) ? m.results[0] : m.results;
-          if (!r) return;
-          if (r.screenshot_url) {
-            try {
-              const { data: sData } = await queryClient.storage
-                .from('payment-proofs')
-                .createSignedUrl(r.screenshot_url, 7200);
-              if (sData?.signedUrl) r.screenshot_signed_url = sData.signedUrl;
-            } catch {}
-          }
-          if (r.opponent_screenshot_url) {
-            try {
-              const { data: sData } = await queryClient.storage
-                .from('payment-proofs')
-                .createSignedUrl(r.opponent_screenshot_url, 7200);
-              if (sData?.signedUrl) r.opponent_screenshot_signed_url = sData.signedUrl;
-            } catch {}
-          }
-        })
-      );
+    if (!matchesData || matchesData.length === 0) {
+      return { data: [], error: null };
     }
+
+    const resolvedMatchIds = matchesData.map((m: any) => m.id);
+
+    // Generate signed URLs for match result screenshots in history
+    await Promise.all(
+      matchesData.map(async (m: any) => {
+        const r = Array.isArray(m.results) ? m.results[0] : m.results;
+        if (!r) return;
+        if (r.screenshot_url) {
+          try {
+            const { data: sData } = await queryClient.storage
+              .from('payment-proofs')
+              .createSignedUrl(r.screenshot_url, 7200);
+            if (sData?.signedUrl) r.screenshot_signed_url = sData.signedUrl;
+          } catch {}
+        }
+        if (r.opponent_screenshot_url) {
+          try {
+            const { data: sData } = await queryClient.storage
+              .from('payment-proofs')
+              .createSignedUrl(r.opponent_screenshot_url, 7200);
+            if (sData?.signedUrl) r.opponent_screenshot_signed_url = sData.signedUrl;
+          } catch {}
+        }
+      })
+    );
 
     // Fetch all players for these matches to resolve opponents
     const { data: allPlayers } = await queryClient
       .from('one_vs_one_match_players')
       .select('*')
-      .in('match_id', matchIds);
+      .in('match_id', resolvedMatchIds);
 
     const opponentUserIds = (allPlayers || [])
       .filter((p: any) => p.user_id !== userId)
       .map((p: any) => p.user_id);
 
-    const { data: profiles } = await queryClient
-      .from('profiles')
-      .select('id, display_name, efootball_id, avatar_url')
-      .in('id', opponentUserIds);
+    const { data: profiles } = opponentUserIds.length > 0
+      ? await queryClient
+          .from('profiles')
+          .select('id, display_name, efootball_id, avatar_url')
+          .in('id', opponentUserIds)
+      : { data: [] };
 
     const profileMap = new Map((profiles || []).map((p: any) => [p.id, p]));
 
     // Fetch settlements for these matches
-    const { data: settlementsData } = await supabase
+    const { data: settlementsData } = await queryClient
       .from('one_vs_one_settlements')
       .select('*')
-      .in('match_id', matchIds);
+      .in('match_id', resolvedMatchIds);
 
     const settlementMap = new Map((settlementsData || []).map((s: any) => [s.match_id, s]));
 
@@ -505,7 +553,7 @@ export async function getUserArenaStats(
     const { data: results } = await queryClient
       .from('one_vs_one_results')
       .select('claimed_winner_id, status, match_id')
-      .eq('status', 'confirmed');
+      .in('status', ['confirmed', 'verified']);
 
     if (!results || results.length === 0) {
       return { totalMatches: 0, wins: 0, losses: 0, draws: 0, winRate: 0 };
@@ -771,7 +819,32 @@ export async function getOneVsOneCreditRecoveryTickets(
       return { data: [], error: error.message };
     }
 
-    return { data: data || [], error: null };
+    const tickets = data || [];
+    if (tickets.length > 0) {
+      let storageClient = supabase;
+      try {
+        const { createAdminClient } = await import('@/lib/supabase/admin');
+        storageClient = createAdminClient();
+      } catch {
+        storageClient = supabase;
+      }
+
+      await Promise.all(
+        tickets.map(async (t: any) => {
+          if (!t.evidence_url || t.evidence_url.startsWith('http')) return;
+          try {
+            const { data: sData } = await storageClient.storage
+              .from('payment-proofs')
+              .createSignedUrl(t.evidence_url, 7200);
+            if (sData?.signedUrl) {
+              t.evidence_signed_url = sData.signedUrl;
+            }
+          } catch {}
+        })
+      );
+    }
+
+    return { data: tickets, error: null };
   } catch (err: any) {
     return { data: [], error: err.message || 'Failed to fetch credit tickets' };
   }

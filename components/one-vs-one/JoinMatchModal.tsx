@@ -45,9 +45,9 @@ export default function JoinMatchModal({
   };
 
   const content = (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
       <div
-        className="w-full max-w-md rounded-[28px] bg-[#1010C5] border border-white/20 p-6 sm:p-7 text-white shadow-2xl shadow-black/80 relative space-y-6"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar rounded-[28px] bg-[#1010C5] border border-white/20 p-5 sm:p-7 text-white shadow-2xl shadow-black/80 relative space-y-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -106,20 +106,20 @@ export default function JoinMatchModal({
             <span>Entry fee will be deducted and locked safely in escrow upon joining.</span>
           </div>
 
-          <div className="pt-2 flex items-center gap-2">
+          <div className="pt-2 flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
             <Button
               type="button"
               onClick={onClose}
               variant="outline"
               disabled={isJoining}
-              className="w-1/3 rounded-xl border-white/20 text-white/80 hover:bg-white/10 text-xs font-bold h-11"
+              className="w-full sm:w-1/3 rounded-xl border-white/20 text-white/80 hover:bg-white/10 text-xs font-bold h-11"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={isJoining || !matchCode.trim()}
-              className="flex-1 rounded-xl bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider h-11 shadow-lg shadow-yellow-500/20 gap-2 cursor-pointer transition-all"
+              className="w-full sm:flex-1 rounded-xl bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider h-auto min-h-11 py-2.5 whitespace-normal text-center shadow-lg shadow-yellow-500/20 gap-2 cursor-pointer transition-all"
             >
               {isJoining ? (
                 <>

@@ -100,7 +100,10 @@ export default function ArenaLeaderboard({
         </div>
 
         {/* Mode Selector Tabs (1V1, Super 4, Super 8) */}
-        <div className="flex items-center gap-1.5 p-1 bg-[#05053B] border border-white/15 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar shadow-inner">
+        <div
+          data-swipe-ignore="true"
+          className="no-swipe flex items-center gap-1.5 p-1 bg-[#05053B] border border-white/15 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar shadow-inner"
+        >
           {(['1v1', 'super4', 'super8'] as const).map((m) => {
             const label = m === '1v1' ? '1V1' : m === 'super4' ? 'Super 4' : 'Super 8';
             const isActive = activeMode === m;
@@ -122,7 +125,10 @@ export default function ArenaLeaderboard({
       </div>
 
       {/* Timeframe Filter Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+      <div
+        data-swipe-ignore="true"
+        className="no-swipe flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+      >
         {(['weekly', 'monthly', 'yearly', 'all-time'] as const).map((tf) => {
           const label = tf === 'weekly' ? 'Weekly' : tf === 'monthly' ? 'Monthly' : tf === 'yearly' ? 'Yearly' : 'All-time';
           const isActive = activeTimeframe === tf;
@@ -252,41 +258,43 @@ export default function ArenaLeaderboard({
       {showFullLeaderboard && restOfEntries.length > 0 && (
         <div className="space-y-2 pt-2 animate-in fade-in duration-300">
           <div className="rounded-2xl bg-[#1010C5] border border-white/15 overflow-hidden">
-            <table className="w-full text-left text-sm text-white">
-              <thead className="bg-[#08088F] text-xs font-black uppercase tracking-wider text-white/70 border-b border-white/10">
-                <tr>
-                  <th className="py-3 px-4">Rank</th>
-                  <th className="py-3 px-4">Player</th>
-                  <th className="py-3 px-4 text-center">Record</th>
-                  <th className="py-3 px-4 text-right">Winnings</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10 font-medium">
-                {restOfEntries.map((player) => (
-                  <tr key={player.user_id} className="hover:bg-white/5 transition-colors">
-                    <td className="py-3 px-4 font-mono font-black text-white/60">
-                      #{player.rank}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="h-7 w-7 rounded-full bg-white/10 text-xs font-black flex items-center justify-center text-white shrink-0">
-                          {player.initials || (player.display_name?.[0] || 'P').toUpperCase()}
-                        </div>
-                        <span className="font-bold text-white truncate">
-                          {player.display_name}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-center text-xs text-white/70">
-                      {player.wins_count}W · {player.played_count}P
-                    </td>
-                    <td className="py-3 px-4 text-right font-black font-display text-[#00E676]">
-                      ₹{player.total_winnings_inr}
-                    </td>
+            <div data-swipe-ignore="true" className="no-swipe overflow-x-auto">
+              <table className="w-full min-w-[360px] text-left text-sm text-white">
+                <thead className="bg-[#08088F] text-xs font-black uppercase tracking-wider text-white/70 border-b border-white/10">
+                  <tr>
+                    <th className="py-3 px-3 sm:px-4 whitespace-nowrap">Rank</th>
+                    <th className="py-3 px-3 sm:px-4">Player</th>
+                    <th className="py-3 px-3 sm:px-4 text-center whitespace-nowrap">Record</th>
+                    <th className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">Winnings</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-white/10 font-medium">
+                  {restOfEntries.map((player) => (
+                    <tr key={player.user_id} className="hover:bg-white/5 transition-colors">
+                      <td className="py-3 px-3 sm:px-4 font-mono font-black text-white/60 whitespace-nowrap">
+                        #{player.rank}
+                      </td>
+                      <td className="py-3 px-3 sm:px-4">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="h-7 w-7 rounded-full bg-white/10 text-xs font-black flex items-center justify-center text-white shrink-0">
+                            {player.initials || (player.display_name?.[0] || 'P').toUpperCase()}
+                          </div>
+                          <span className="font-bold text-white truncate max-w-[130px] sm:max-w-none">
+                            {player.display_name}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 sm:px-4 text-center text-xs text-white/70 whitespace-nowrap">
+                        {player.wins_count}W · {player.played_count}P
+                      </td>
+                      <td className="py-3 px-3 sm:px-4 text-right font-black font-display text-[#00E676] whitespace-nowrap">
+                        ₹{player.total_winnings_inr}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

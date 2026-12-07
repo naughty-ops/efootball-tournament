@@ -256,7 +256,7 @@ export default function AdminOneVsOneDesk({
     .reduce((acc, curr) => acc + curr.amount_inr, 0);
 
   return (
-    <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto min-w-0 max-w-full overflow-x-hidden">
       {/* 1. Header & Overview Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 sm:gap-4">
         <Card className="p-4 rounded-2xl bg-[#0B0B24] border border-white/10 text-white">
@@ -291,7 +291,7 @@ export default function AdminOneVsOneDesk({
       </div>
 
       {/* 2. Navigation Tabs */}
-      <div className="flex items-center gap-2 p-1.5 bg-[#050515] border border-white/10 rounded-2xl w-fit flex-wrap">
+      <div className="flex items-center gap-2 p-1.5 bg-[#050515] border border-white/10 rounded-2xl w-fit max-w-full flex-wrap">
         <button
           onClick={() => setActiveTab('matches')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
@@ -395,20 +395,20 @@ export default function AdminOneVsOneDesk({
               filteredMatches.map((m) => (
                 <Card
                   key={m.id}
-                  className="rounded-2xl bg-[#0B0B24] border border-white/10 p-4 text-white flex items-center justify-between gap-4 shadow-md hover:border-white/20 transition-all"
+                  className="rounded-2xl bg-[#0B0B24] border border-white/10 p-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 shadow-md hover:border-white/20 transition-all min-w-0"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center font-display font-black text-xs text-[#00E676]">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0">
+                    <div className="h-10 w-10 shrink-0 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center font-display font-black text-xs text-[#00E676]">
                       1v1
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-white">{m.match_code}</span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-white break-all">{m.match_code}</span>
                         <span className="text-[10px] font-bold text-[#00E676] bg-[#00E676]/10 px-2 py-0.5 rounded-full uppercase">
                           {m.card?.name || 'Standard'}
                         </span>
                       </div>
-                      <span className="text-[11px] text-white/50 block mt-0.5">
+                      <span className="text-[11px] text-white/50 block mt-0.5 break-words">
                         Created {new Date(m.created_at).toLocaleTimeString()} • Room: {m.room_id || 'Not set'}
                         {m.players && m.players.length > 0 && (
                           <span className="text-emerald-300/90 font-medium ml-1">
@@ -524,16 +524,16 @@ export default function AdminOneVsOneDesk({
                 key={d.id}
                 className="rounded-2xl bg-[#0B0B24] border border-red-500/30 p-5 sm:p-6 text-white space-y-4 shadow-xl"
               >
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-white/10 pb-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="text-xs font-black uppercase text-red-400 bg-red-500/15 border border-red-500/30 px-3 py-0.5 rounded-full">
                       Dispute: {d.reason}
                     </span>
-                    <span className="text-xs font-mono text-white/50">
+                    <span className="text-xs font-mono text-white/50 break-all">
                       Match: {d.match?.match_code || d.match_id}
                     </span>
                   </div>
-                  <span className="text-xs text-white/50">{new Date(d.created_at).toLocaleString()}</span>
+                  <span className="text-xs text-white/50 shrink-0">{new Date(d.created_at).toLocaleString()}</span>
                 </div>
 
                 <div className="text-xs text-white/80 leading-relaxed bg-white/5 p-3 rounded-xl border border-white/10">
@@ -543,16 +543,51 @@ export default function AdminOneVsOneDesk({
                   {d.description}
                 </div>
 
-                {d.evidence_url && (
+                {d.match?.result && (
+                  <div className="flex items-center justify-between flex-wrap gap-2 p-3 rounded-xl bg-white/5 border border-white/10 text-xs">
+                    <div>
+                      <span className="text-[10px] font-bold text-white/50 uppercase block">Reported Score</span>
+                      <span className="font-mono font-black text-[#FFFF00]">
+                        {d.match.result.player_one_score} - {d.match.result.player_two_score}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 flex-wrap">
+                      {d.match.result.screenshot_signed_url && (
+                        <a
+                          href={d.match.result.screenshot_signed_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs text-cyan-300 font-bold hover:underline"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Submitter Proof</span>
+                        </a>
+                      )}
+                      {d.match.result.opponent_screenshot_signed_url && (
+                        <a
+                          href={d.match.result.opponent_screenshot_signed_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs text-cyan-300 font-bold hover:underline"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Opponent Proof</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {(d.evidence_signed_url || (d.evidence_url && d.evidence_url.startsWith('http'))) && (
                   <div>
                     <a
-                      href={d.evidence_url}
+                      href={d.evidence_signed_url || d.evidence_url || '#'}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs text-[#00E676] font-bold hover:underline"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
-                      <span>View Screenshot Evidence</span>
+                      <span>View Dispute Screenshot Evidence</span>
                     </a>
                   </div>
                 )}
@@ -560,13 +595,13 @@ export default function AdminOneVsOneDesk({
                 {/* Resolution Panel */}
                 {resolvingDisputeId === d.id ? (
                   <div className="space-y-3 pt-3 border-t border-white/10">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {d.match?.players.map((p) => (
                         <button
                           key={p.user_id}
                           type="button"
                           onClick={() => setSelectedWinnerId(p.user_id)}
-                          className={`p-3 rounded-xl border text-xs font-black uppercase text-center cursor-pointer ${
+                          className={`p-3 rounded-xl border text-xs font-black uppercase text-center break-words cursor-pointer ${
                             selectedWinnerId === p.user_id
                               ? 'bg-[#00E676] text-[#050515] border-[#00E676]'
                               : 'bg-white/5 text-white border-white/10'
@@ -864,10 +899,10 @@ export default function AdminOneVsOneDesk({
                     </p>
                   </div>
 
-                  {t.evidence_url && (
+                  {(t.evidence_signed_url || (t.evidence_url && t.evidence_url.startsWith('http'))) && (
                     <div>
                       <a
-                        href={t.evidence_url}
+                        href={t.evidence_signed_url || t.evidence_url}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 text-xs text-[#00E676] font-bold hover:underline"
@@ -878,12 +913,12 @@ export default function AdminOneVsOneDesk({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between pt-1 border-t border-white/5 text-xs text-white/50">
-                    <span>Raised by: {t.player_name} ({t.player_email})</span>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-1 border-t border-white/5 text-xs text-white/50">
+                    <span className="break-words min-w-0">Raised by: {t.player_name} ({t.player_email})</span>
                     <Button
                       size="sm"
                       onClick={() => router.push(`/admin/tickets/${t.id}`)}
-                      className="rounded-full text-xs font-bold bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                      className="w-full sm:w-auto rounded-full text-xs font-bold bg-white/10 hover:bg-white/20 text-white cursor-pointer"
                     >
                       Manage Ticket
                     </Button>
@@ -898,7 +933,7 @@ export default function AdminOneVsOneDesk({
       {/* Card Create/Edit Modal */}
       {isCardModalOpen && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="relative w-full max-w-md bg-[#08081A] border border-white/20 rounded-3xl p-6 text-white space-y-4">
+          <div className="relative w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar bg-[#08081A] border border-white/20 rounded-3xl p-5 sm:p-6 text-white space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black uppercase font-display">
                 {editingCard ? 'Edit Entry Card' : 'Create Entry Card'}
@@ -986,7 +1021,7 @@ export default function AdminOneVsOneDesk({
       {/* Retry Settlement Modal */}
       {retryingSettlement && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="relative w-full max-w-md bg-[#08081A] border border-white/20 rounded-3xl p-6 text-white space-y-4">
+          <div className="relative w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar bg-[#08081A] border border-white/20 rounded-3xl p-5 sm:p-6 text-white space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black uppercase font-display flex items-center gap-2">
                 <RefreshCw className="h-4 w-4 text-amber-400" />
@@ -1041,7 +1076,7 @@ export default function AdminOneVsOneDesk({
       {/* Manual Correction Modal */}
       {correctingSettlement && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="relative w-full max-w-md bg-[#08081A] border border-white/20 rounded-3xl p-6 text-white space-y-4">
+          <div className="relative w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar bg-[#08081A] border border-white/20 rounded-3xl p-5 sm:p-6 text-white space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black uppercase font-display flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4 text-[#00E676]" />
@@ -1138,14 +1173,14 @@ export default function AdminOneVsOneDesk({
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
+                <div className="min-w-0">
                   <span className="text-[10px] text-white/40 block">Match ID</span>
-                  <span className="font-mono text-white/90">{inspectingSettlement.match_id}</span>
+                  <span className="font-mono text-white/90 break-all">{inspectingSettlement.match_id}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[10px] text-white/40 block">Winner ID</span>
-                  <span className="font-mono text-white/90">{inspectingSettlement.winner_id || 'None (Draw)'}</span>
+                  <span className="font-mono text-white/90 break-all">{inspectingSettlement.winner_id || 'None (Draw)'}</span>
                 </div>
                 <div>
                   <span className="text-[10px] text-white/40 block">Execution Mode</span>
@@ -1167,7 +1202,7 @@ export default function AdminOneVsOneDesk({
 
               <div>
                 <span className="text-[10px] text-white/40 uppercase block mb-1">Idempotency Key</span>
-                <span className="font-mono text-white/80 bg-white/5 p-2 rounded-xl block border border-white/10">
+                <span className="font-mono text-white/80 bg-white/5 p-2 rounded-xl block border border-white/10 break-all">
                   {inspectingSettlement.idempotency_key}
                 </span>
               </div>

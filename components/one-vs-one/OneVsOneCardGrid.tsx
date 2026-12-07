@@ -27,12 +27,13 @@ import { joinOrCreateMatchAction } from '@/app/actions/oneVsOneActions';
 interface OneVsOneCardGridProps {
   cards: OneVsOneCard[];
   isEligible: boolean;
+  onEligibilityConfirmed?: () => void;
   onMatchInitiated: (data: {
     matchId: string;
     matchCode?: string;
     status?: string;
     cardId: string;
-  }) => void;
+  }) => void | Promise<void>;
 }
 
 interface TierTheme {
@@ -138,9 +139,11 @@ function getTierTheme(entry: number, idx: number): TierTheme {
 export default function OneVsOneCardGrid({
   cards,
   isEligible: initialEligible,
+  onEligibilityConfirmed,
   onMatchInitiated,
 }: OneVsOneCardGridProps) {
-  const [isEligible, setIsEligible] = useState(initialEligible);
+  const [localEligible, setLocalEligible] = useState(initialEligible);
+  const isEligible = initialEligible || localEligible;
   const [showEligibilityModal, setShowEligibilityModal] = useState(false);
   const [pendingCardId, setPendingCardId] = useState<string | null>(null);
   const [loadingCardId, setLoadingCardId] = useState<string | null>(null);
@@ -203,7 +206,7 @@ export default function OneVsOneCardGrid({
       return;
     }
 
-    onMatchInitiated({
+    await onMatchInitiated({
       matchId: res.data.matchId,
       matchCode: res.data.matchCode,
       status: res.data.status,
@@ -212,7 +215,8 @@ export default function OneVsOneCardGrid({
   };
 
   const handleEligibilityConfirmed = () => {
-    setIsEligible(true);
+    setLocalEligible(true);
+    onEligibilityConfirmed?.();
     setShowEligibilityModal(false);
     if (pendingCardId) {
       const cardToJoin = pendingCardId;
@@ -307,18 +311,19 @@ export default function OneVsOneCardGrid({
       <div className="relative group/scroll-area">
         {/* Left Fade Indicator Mask (Desktop hint) */}
         {canScrollLeft && (
-          <div className="hidden sm:block absolute left-0 top-0 bottom-4 w-12 bg-gradient-to-r from-[#050530] to-transparent z-20 pointer-events-none rounded-l-[28px]" />
+          <div className="hidden sm:block absolute left-0 top-0 bottom-4 w-12 bg-gradient-to-r from-[#08088F]/90 to-transparent z-20 pointer-events-none rounded-l-[28px]" />
         )}
 
         {/* Right Fade Indicator Mask (Desktop hint) */}
         {canScrollRight && (
-          <div className="hidden sm:block absolute right-0 top-0 bottom-4 w-12 bg-gradient-to-l from-[#050530] to-transparent z-20 pointer-events-none rounded-r-[28px]" />
+          <div className="hidden sm:block absolute right-0 top-0 bottom-4 w-12 bg-gradient-to-l from-[#08088F]/90 to-transparent z-20 pointer-events-none rounded-r-[28px]" />
         )}
 
         {/* The Scrollable Row */}
         <div
           ref={scrollContainerRef}
-          className="flex gap-4 sm:gap-6 overflow-x-auto pb-4 pt-1 px-1 snap-x snap-mandatory scroll-smooth no-scrollbar items-stretch"
+          data-swipe-ignore="true"
+          className="no-swipe flex gap-4 sm:gap-6 overflow-x-auto pb-4 pt-1 px-1 snap-x snap-mandatory scroll-smooth no-scrollbar items-stretch"
           tabIndex={0}
           role="region"
           aria-label="Challenge Tiers carousel"
@@ -337,7 +342,7 @@ export default function OneVsOneCardGrid({
             return (
               <Card
                 key={card.id}
-                className={`w-[290px] sm:w-[325px] md:w-[340px] shrink-0 snap-start relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border transition-all duration-300 shadow-xl group flex flex-col justify-between p-6 sm:p-7 text-white hover:-translate-y-1.5 ${theme.borderClass}`}
+                className={`w-[min(85vw,300px)] sm:w-[325px] md:w-[340px] shrink-0 snap-start relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border transition-all duration-300 shadow-xl group flex flex-col justify-between p-5 sm:p-7 text-white hover:-translate-y-1.5 ${theme.borderClass}`}
               >
                 {/* Ambient glow accent */}
                 <div

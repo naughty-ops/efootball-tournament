@@ -77,9 +77,9 @@ export default function ShareMatchModal({ match, onClose }: ShareMatchModalProps
   };
 
   const content = (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
       <div
-        className="w-full max-w-lg rounded-[28px] bg-[#1010C5] border border-white/20 p-6 sm:p-7 text-white shadow-2xl shadow-black/80 relative space-y-6"
+        className="w-full max-w-lg max-h-[92vh] overflow-y-auto no-scrollbar rounded-[28px] bg-[#1010C5] border border-white/20 p-5 sm:p-7 text-white shadow-2xl shadow-black/80 relative space-y-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -106,7 +106,7 @@ export default function ShareMatchModal({ match, onClose }: ShareMatchModalProps
         </div>
 
         {/* Match Card Overview */}
-        <div className="grid grid-cols-3 gap-2.5 p-3.5 rounded-2xl bg-[#08088F] border border-white/15 text-center">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2.5 p-3.5 rounded-2xl bg-[#08088F] border border-white/15 text-center">
           <div>
             <span className="text-[10px] uppercase font-bold text-white/60 block">Tier</span>
             <span className="text-xs sm:text-sm font-black text-[#FF168B] truncate block">
@@ -129,12 +129,12 @@ export default function ShareMatchModal({ match, onClose }: ShareMatchModalProps
 
         {/* Direct Link Input & Copy */}
         <div className="space-y-2">
-          <label className="text-xs font-black uppercase tracking-wider text-white/80 flex items-center justify-between">
+          <label className="text-xs font-black uppercase tracking-wider text-white/80 flex flex-wrap items-center justify-between gap-1.5">
             <span>Direct Match Link</span>
             <span className="text-[11px] text-[#00E676] font-bold">Anyone with link can join</span>
           </label>
-          <div className="flex items-center gap-2">
-            <div className="flex-1 bg-[#05054A] border border-white/20 rounded-xl px-3.5 py-2.5 text-xs text-white/90 font-mono truncate select-all">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex-1 min-w-0 bg-[#05054A] border border-white/20 rounded-xl px-3.5 py-2.5 text-xs text-white/90 font-mono truncate select-all">
               {shareUrl || 'Generating link...'}
             </div>
             <Button

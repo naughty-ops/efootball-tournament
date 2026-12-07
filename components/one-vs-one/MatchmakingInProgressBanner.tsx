@@ -20,18 +20,25 @@ export default function MatchmakingInProgressBanner({
   className = '',
   showActions = true,
 }: MatchmakingInProgressBannerProps) {
-  const [elapsed, setElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState(() =>
+    match.created_at
+      ? Math.max(0, Math.floor((Date.now() - new Date(match.created_at).getTime()) / 1000))
+      : 0
+  );
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setElapsed((prev) => prev + 1);
-    }, 1000);
+    const update = () => {
+      const createdMs = match.created_at ? new Date(match.created_at).getTime() : Date.now();
+      setElapsed(Math.max(0, Math.floor((Date.now() - createdMs) / 1000)));
+    };
+    update();
+    const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [match.created_at]);
 
   const formatElapsed = (sec: number) => {
     const mins = Math.floor(sec / 60);

@@ -55,6 +55,7 @@ export default function CompetitionMatchesHub({
   const [activeMode, setActiveMode] = useState<'tournaments' | '1v1'>(() => {
     const modeParam = searchParams?.get('mode');
     if (modeParam === '1v1' || modeParam === 'tournaments') return modeParam;
+    if (searchParams?.get('joinMatch') || searchParams?.get('matchCode')) return '1v1';
     if (active1v1Match) return '1v1';
     return initialMode;
   });
@@ -64,6 +65,8 @@ export default function CompetitionMatchesHub({
     const modeParam = searchParams?.get('mode');
     if (modeParam === '1v1' || modeParam === 'tournaments') {
       setActiveMode(modeParam);
+    } else if (searchParams?.get('joinMatch') || searchParams?.get('matchCode')) {
+      setActiveMode('1v1');
     }
   }, [searchParams]);
 
@@ -89,7 +92,10 @@ export default function CompetitionMatchesHub({
   return (
     <div className="space-y-6 sm:space-y-8 min-w-0 max-w-full">
       {/* Competition Mode Segmented Selector */}
-      <div className="flex items-center gap-2 p-1.5 bg-[#07074A] border border-white/15 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar shadow-inner">
+      <div
+        data-swipe-ignore="true"
+        className="no-swipe flex items-center gap-2 p-1.5 bg-[#07074A] border border-white/15 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar shadow-inner"
+      >
         <button
           onClick={() => handleModeChange('tournaments')}
           className={cn(

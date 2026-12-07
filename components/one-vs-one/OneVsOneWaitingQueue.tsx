@@ -32,17 +32,24 @@ export default function OneVsOneWaitingQueue({
 }: OneVsOneWaitingQueueProps) {
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
-  const [elapsed, setElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState(() =>
+    match.created_at
+      ? Math.max(0, Math.floor((Date.now() - new Date(match.created_at).getTime()) / 1000))
+      : 0
+  );
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setElapsed((prev) => prev + 1);
-    }, 1000);
+    const update = () => {
+      const createdMs = match.created_at ? new Date(match.created_at).getTime() : Date.now();
+      setElapsed(Math.max(0, Math.floor((Date.now() - createdMs) / 1000)));
+    };
+    update();
+    const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [match.created_at]);
 
   const formatElapsed = (sec: number) => {
     const mins = Math.floor(sec / 60);
@@ -88,7 +95,7 @@ export default function OneVsOneWaitingQueue({
   };
 
   return (
-    <Card className="rounded-[32px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-white/15 p-6 sm:p-10 shadow-2xl text-white max-w-2xl mx-auto text-center space-y-7 relative overflow-hidden">
+    <Card className="rounded-[28px] sm:rounded-[32px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-white/15 p-5 sm:p-10 shadow-2xl text-white max-w-2xl mx-auto text-center space-y-6 sm:space-y-7 relative overflow-hidden min-w-0">
       {/* Background Glow */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-[#FF168B]/15 rounded-full blur-3xl pointer-events-none" />
 
@@ -104,7 +111,7 @@ export default function OneVsOneWaitingQueue({
 
       {/* Status Details */}
       <div className="space-y-2">
-        <div className="flex items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <span className="text-[10px] font-black uppercase tracking-widest text-[#FF168B] bg-[#FF168B]/15 border border-[#FF168B]/35 px-4 py-1 rounded-full shadow-sm shadow-pink-500/20 flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#FF168B] inline-block animate-ping" />
             <span>Looking for Opponent</span>
@@ -125,7 +132,7 @@ export default function OneVsOneWaitingQueue({
       </div>
 
       {/* Match Details Pill */}
-      <div className="grid grid-cols-2 gap-3 max-w-md mx-auto p-4 rounded-2xl bg-white/5 border border-white/10 text-left">
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 max-w-md mx-auto p-4 rounded-2xl bg-white/5 border border-white/10 text-left">
         <div className="space-y-0.5">
           <span className="text-[10px] font-bold text-white/50 uppercase block">Match Code</span>
           <div className="flex items-center gap-2">
@@ -159,20 +166,20 @@ export default function OneVsOneWaitingQueue({
         <p className="text-[11px] text-white/70 text-left">
           Share your direct match link to challenge a friend or rival in WhatsApp/Telegram.
         </p>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
           <Button
             onClick={copyMatchLink}
-            className="rounded-xl bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider h-10 gap-1.5 cursor-pointer shadow-md"
+            className="rounded-xl bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider h-auto min-h-10 py-2 whitespace-normal gap-1.5 cursor-pointer shadow-md"
           >
-            {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedLink ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
             <span>{copiedLink ? 'Link Copied!' : 'Copy Link'}</span>
           </Button>
 
           <Button
             onClick={handleWhatsAppShare}
-            className="rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-black text-xs uppercase tracking-wider h-10 gap-1.5 cursor-pointer shadow-md"
+            className="rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-black text-xs uppercase tracking-wider h-auto min-h-10 py-2 whitespace-normal gap-1.5 cursor-pointer shadow-md"
           >
-            <ExternalLink className="h-3.5 w-3.5" />
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
             <span>WhatsApp</span>
           </Button>
         </div>
@@ -196,7 +203,7 @@ export default function OneVsOneWaitingQueue({
           onClick={handleCancel}
           disabled={isCancelling}
           variant="outline"
-          className="rounded-full text-xs font-black uppercase tracking-wider border-white/20 text-white/80 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-400 h-11 px-7 gap-2 transition-all cursor-pointer"
+          className="w-full sm:w-auto rounded-full text-xs font-black uppercase tracking-wider border-white/20 text-white/80 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-400 h-auto min-h-11 py-2.5 px-6 sm:px-7 whitespace-normal text-center gap-2 transition-all cursor-pointer"
         >
           {isCancelling ? (
             <>

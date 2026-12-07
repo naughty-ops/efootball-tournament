@@ -1,7 +1,7 @@
 import React from 'react';
 import { redirect, notFound } from 'next/navigation';
 import { requireAdmin } from '@/lib/auth/server';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
 import AdminTopNav from '@/components/admin/AdminTopNav';
 import AdminOneVsOneDesk from '@/components/admin/one-vs-one/AdminOneVsOneDesk';
 import {
@@ -60,7 +60,8 @@ export default async function AdminOneVsOnePage() {
             user_id,
             player_position,
             profile:profiles(id, display_name, efootball_id)
-          )
+          ),
+          results:one_vs_one_results(*)
         )
       `)
       .in('status', ['open', 'under_review'])
@@ -69,12 +70,47 @@ export default async function AdminOneVsOnePage() {
     getOneVsOneCreditRecoveryTickets(supabase),
   ]);
 
+  const storageClient = await getAdminOrAuthClient();
+  const signProofUrl = async (path?: string | null): Promise<string | null> => {
+    if (!path) return null;
+    if (path.startsWith('http')) return path;
+    try {
+      const { data } = await storageClient.storage.from('payment-proofs').createSignedUrl(path, 7200);
+      return data?.signedUrl || null;
+    } catch {
+      return null;
+    }
+  };
+
   const cards = cardsResult.data || [];
   const recentMatches = (matchesQuery.data || []).map((m: any) => ({
     ...m,
     players: m.players || [],
   }));
-  const openDisputes = disputesQuery.data || [];
+  const openDisputes = await Promise.all(
+    (disputesQuery.data || []).map(async (d: any) => {
+      const rawResult = d.match?.results
+        ? Array.isArray(d.match.results)
+          ? d.match.results[0]
+          : d.match.results
+        : null;
+      const evidenceSignedUrl = await signProofUrl(d.evidence_url);
+      if (rawResult) {
+        rawResult.screenshot_signed_url = await signProofUrl(rawResult.screenshot_url);
+        rawResult.opponent_screenshot_signed_url = await signProofUrl(rawResult.opponent_screenshot_url);
+      }
+      return {
+        ...d,
+        evidence_signed_url: evidenceSignedUrl,
+        match: d.match
+          ? {
+              ...d.match,
+              result: rawResult || null,
+            }
+          : undefined,
+      };
+    })
+  );
   const settlements = settlementsResult.data || [];
   const creditTickets = creditTicketsResult.data || [];
 
