@@ -20,11 +20,7 @@ export default function MatchmakingInProgressBanner({
   className = '',
   showActions = true,
 }: MatchmakingInProgressBannerProps) {
-  const [elapsed, setElapsed] = useState(() =>
-    match.created_at
-      ? Math.max(0, Math.floor((Date.now() - new Date(match.created_at).getTime()) / 1000))
-      : 0
-  );
+  const [elapsed, setElapsed] = useState(0);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -35,9 +31,12 @@ export default function MatchmakingInProgressBanner({
       const createdMs = match.created_at ? new Date(match.created_at).getTime() : Date.now();
       setElapsed(Math.max(0, Math.floor((Date.now() - createdMs) / 1000)));
     };
-    update();
+    const initialTimer = setTimeout(update, 0);
     const timer = setInterval(update, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
   }, [match.created_at]);
 
   const formatElapsed = (sec: number) => {

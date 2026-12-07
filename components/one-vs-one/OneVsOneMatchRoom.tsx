@@ -60,11 +60,7 @@ export default function OneVsOneMatchRoom({
 }: OneVsOneMatchRoomProps) {
   const router = useRouter();
   // Matchmaking elapsed timer (when status is 'waiting')
-  const [elapsed, setElapsed] = useState(() =>
-    match.created_at
-      ? Math.max(0, Math.floor((Date.now() - new Date(match.created_at).getTime()) / 1000))
-      : 0
-  );
+  const [elapsed, setElapsed] = useState(0);
   const expiryRefreshTriggeredRef = useRef(false);
   const [isCancellingQueue, setIsCancellingQueue] = useState(false);
   const [queueCancelError, setQueueCancelError] = useState<string | null>(null);
@@ -125,9 +121,12 @@ export default function OneVsOneMatchRoom({
       }
     };
 
-    updateElapsed();
+    const initialTimer = setTimeout(updateElapsed, 0);
     const timer = setInterval(updateElapsed, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
   }, [match.status, match.created_at, match.expires_at, onRefreshRequested]);
 
   const formatElapsed = (sec: number) => {
@@ -410,6 +409,17 @@ export default function OneVsOneMatchRoom({
               <AlertTriangle className="h-3.5 w-3.5" />
               <span>Under Dispute</span>
             </span>
+          )}
+
+          {onBrowseLobby && (
+            <Button
+              onClick={onBrowseLobby}
+              size="sm"
+              variant="outline"
+              className="rounded-full border-white/25 bg-white/5 hover:bg-white/15 text-white text-xs font-bold px-3.5 h-8 cursor-pointer"
+            >
+              Lobby & Available Matches
+            </Button>
           )}
 
           <Button

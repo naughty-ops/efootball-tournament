@@ -403,7 +403,7 @@ export async function getUserOneVsOneMatchHistory(
         results:one_vs_one_results(*)
       `)
       .in('id', matchIds)
-      .in('status', ['completed', 'disputed'])
+      .in('status', ['completed', 'disputed', 'cancelled', 'expired'])
       .order('created_at', { ascending: false })
       .limit(limit);
 

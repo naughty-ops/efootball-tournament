@@ -7,6 +7,7 @@ import {
   saveUserEligibility,
   getUserActiveOneVsOneMatch,
   getAvailableWaitingMatches,
+  getUserOneVsOneMatchHistory,
 } from '@/services/oneVsOneService';
 import type { OneVsOneMatchDetail, AvailableWaitingMatch } from '@/types/oneVsOne';
 
@@ -921,5 +922,23 @@ export async function getAvailableWaitingMatchesAction(): Promise<ActionResult<A
   } catch (err: any) {
     console.error('[getAvailableWaitingMatchesAction] Error:', err);
     return { success: false, error: err.message || 'Failed to fetch available matches.' };
+  }
+}
+
+/**
+ * Fetches the authenticated user's 1v1 match history for immediate client reconciliation.
+ */
+export async function getUserMatchHistoryAction(): Promise<ActionResult<OneVsOneMatchDetail[]>> {
+  try {
+    const { user } = await getAuthenticatedUser();
+    if (!user) {
+      return { success: false, error: 'Unauthorized. Please sign in.' };
+    }
+    const supabase = await createClient();
+    const res = await getUserOneVsOneMatchHistory(supabase, user.id, 30);
+    return { success: true, data: res.data || [] };
+  } catch (err: any) {
+    console.error('[getUserMatchHistoryAction] Error:', err);
+    return { success: false, error: err.message || 'Failed to fetch match history.' };
   }
 }
