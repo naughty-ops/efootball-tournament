@@ -682,7 +682,7 @@ export function TournamentRegistrationCard({
               </p>
             </div>
             <Button asChild size="sm" className="bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black rounded-full h-10 px-5 shrink-0">
-              <Link href="/dashboard/profile">Complete Profile</Link>
+              <Link href="/dashboard/settings">Complete Profile</Link>
             </Button>
           </div>
         ) : !isWhatsappVerified ? (
@@ -698,7 +698,7 @@ export function TournamentRegistrationCard({
               </p>
             </div>
             <Button asChild size="sm" className="bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black rounded-full h-10 px-5 shrink-0">
-              <Link href="/dashboard/profile">Verify WhatsApp</Link>
+              <Link href="/dashboard/settings">Verify WhatsApp</Link>
             </Button>
           </div>
         ) : (

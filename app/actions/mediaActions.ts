@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
 import { requireAdmin, getAuthenticatedUser } from '@/lib/auth/server';
 import {
   uploadImage,
@@ -170,8 +170,24 @@ export async function getPrivateEvidenceUrlAction(publicId: string): Promise<Act
       return { success: false, error: 'Authentication required to access private evidence.' };
     }
 
-    // Evidence access check: Admin or authorized match participant
-    const signedUrl = generatePrivateEvidenceUrl(publicId, 3600);
+    const normalizedId = publicId?.trim();
+    if (!normalizedId) {
+      return { success: false, error: 'Invalid media asset identifier.' };
+    }
+
+    if (!isAdmin) {
+      const adminClient = await getAdminOrAuthClient();
+      const { data: asset, error: assetErr } = await (adminClient.from('media_assets') as any)
+        .select('owner_id')
+        .eq('cloudinary_public_id', normalizedId)
+        .maybeSingle();
+
+      if (assetErr || !asset || asset.owner_id !== user.id) {
+        return { success: false, error: 'Unauthorized: You do not have permission to view this private evidence.' };
+      }
+    }
+
+    const signedUrl = generatePrivateEvidenceUrl(normalizedId, 3600);
     return { success: true, data: signedUrl };
   } catch (err: any) {
     console.error('getPrivateEvidenceUrlAction error:', err);

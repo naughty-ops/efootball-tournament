@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import {
   Swords,
@@ -42,12 +42,16 @@ import OneVsOneMatchRoom from './OneVsOneMatchRoom';
 import ArenaLeaderboard from './ArenaLeaderboard';
 import JoinMatchModal from './JoinMatchModal';
 import ShareMatchModal from './ShareMatchModal';
+import OneVsOneEligibilityModal from './OneVsOneEligibilityModal';
+import OneVsOneHistorySection from './OneVsOneHistorySection';
 import { useMemberPresence } from '@/hooks/useMemberPresence';
 import { useRealtimeOneVsOneMatch } from '@/hooks/useRealtimeOneVsOneMatch';
 import {
   joinWaitingMatchByCodeAction,
   getActiveMatchAction,
   getAvailableWaitingMatchesAction,
+  getUserMatchHistoryAction,
+  cancelWaitingMatchAction,
 } from '@/app/actions/oneVsOneActions';
 
 interface OneVsOneArenaViewProps {
@@ -76,20 +80,41 @@ export default function OneVsOneArenaView({
   initialLeaderboard = [],
 }: OneVsOneArenaViewProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const [activeMatch, setActiveMatch] = useState<OneVsOneMatchDetail | null>(initialActiveMatch);
-  const [arenaModeTab, setArenaModeTab] = useState<'1v1' | 'super4' | 'super8'>('1v1');
+  const [arenaModeTab, setArenaModeTab] = useState<'1v1' | 'super4' | 'super8' | 'history'>('1v1');
   const [availableMatches, setAvailableMatches] = useState<AvailableWaitingMatch[]>(initialAvailableMatches);
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'wins' | 'losses'>('all');
+  const [liveHistory, setLiveHistory] = useState<OneVsOneMatchDetail[]>(historyMatches);
+  const [isCancellingFromLobby, setIsCancellingFromLobby] = useState(false);
 
   // UI state
+  const [localEligible, setLocalEligible] = useState(isEligible);
+  const eligible = isEligible || localEligible;
+  const [showEligibilityModal, setShowEligibilityModal] = useState(false);
+  const [pendingJoinAction, setPendingJoinAction] = useState<
+    | { type: 'direct'; matchCode: string; matchId: string }
+    | { type: 'modal'; code: string }
+    | null
+  >(null);
+  const [browsingLobby, setBrowsingLobby] = useState(false);
   const [dismissNotificationBanner, setDismissNotificationBanner] = useState(false);
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [joinModalCode, setJoinModalCode] = useState('');
   const [shareMatchTarget, setShareMatchTarget] = useState<OneVsOneMatchDetail | null>(null);
   const [joiningMatchId, setJoiningMatchId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const clearJoinCodeParams = useCallback(() => {
+    const hasJoin = searchParams?.has('joinMatch') || searchParams?.has('matchCode');
+    if (!hasJoin) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('joinMatch');
+    params.delete('matchCode');
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [searchParams, pathname, router]);
 
   // Real-time member presence tracking
   useMemberPresence({
@@ -103,20 +128,32 @@ export default function OneVsOneArenaView({
 
   useEffect(() => {
     setActiveMatch(initialActiveMatch);
+    if (!initialActiveMatch) {
+      setBrowsingLobby(false);
+    }
   }, [initialActiveMatch]);
 
   useEffect(() => {
     setAvailableMatches(initialAvailableMatches);
   }, [initialAvailableMatches]);
 
+  useEffect(() => {
+    setLiveHistory(historyMatches);
+  }, [historyMatches]);
+
   // Handle URL deep linking (e.g. ?joinMatch=1V1-XXXX-YYYY or ?matchCode=...)
   useEffect(() => {
     const code = searchParams.get('joinMatch') || searchParams.get('matchCode');
     if (code && !activeMatch) {
-      setJoinModalCode(code);
-      setShowJoinModal(true);
+      if (!eligible) {
+        setPendingJoinAction({ type: 'modal', code });
+        setShowEligibilityModal(true);
+      } else {
+        setJoinModalCode(code);
+        setShowJoinModal(true);
+      }
     }
-  }, [searchParams, activeMatch]);
+  }, [searchParams, activeMatch, eligible]);
 
   // Check persisted notification banner state
   useEffect(() => {
@@ -137,6 +174,28 @@ export default function OneVsOneArenaView({
 
   const isSyncingActiveMatchRef = useRef(false);
 
+  const refreshAvailableMatches = useCallback(async () => {
+    try {
+      const res = await getAvailableWaitingMatchesAction();
+      if (res.success && res.data) {
+        setAvailableMatches(res.data);
+      }
+    } catch (err) {
+      console.warn('[OneVsOneArenaView] Error refreshing available matches:', err);
+    }
+  }, []);
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const res = await getUserMatchHistoryAction();
+      if (res.success && res.data) {
+        setLiveHistory(res.data);
+      }
+    } catch (err) {
+      console.warn('[OneVsOneArenaView] Error refreshing match history:', err);
+    }
+  }, []);
+
   // Synchronize active match data with sub-50ms targeted execution
   // Eliminates full-page router.refresh() cascades while preserving authoritative state
   const syncActiveMatch = useCallback(async () => {
@@ -151,8 +210,10 @@ export default function OneVsOneArenaView({
           // If match record was removed/ended on server:
           if (!fresh) {
             // If transitioning from an active match to null (completed/cancelled),
-            // dispatch a single targeted page refresh to update match history and wallet balances.
+            // dispatch targeted updates for history, lobby, and wallet balances.
             if (prev) {
+              void refreshAvailableMatches();
+              void refreshHistory();
               router.refresh();
             }
             return null;
@@ -175,7 +236,16 @@ export default function OneVsOneArenaView({
     } finally {
       isSyncingActiveMatchRef.current = false;
     }
-  }, [router]);
+  }, [router, refreshAvailableMatches, refreshHistory]);
+
+  // Ensure active queue & open matches reconcile on mount even if router cache was stale
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void syncActiveMatch();
+      void refreshAvailableMatches();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [syncActiveMatch, refreshAvailableMatches]);
 
   // Subscribe to Realtime updates on active match with automatic backoff reconnection
   useRealtimeOneVsOneMatch({
@@ -221,20 +291,22 @@ export default function OneVsOneArenaView({
     };
   }, [activeMatch, arenaModeTab]);
 
-  const handleMatchInitiated = (data: {
+  const handleMatchInitiated = async (data: {
     matchId: string;
     matchCode?: string;
     status?: string;
     cardId: string;
   }) => {
     const card = cards.find((c) => c.id === data.cardId);
+    setBrowsingLobby(false);
+
     if (data.status === 'waiting') {
       setActiveMatch({
         id: data.matchId,
         match_code: data.matchCode || '1V1-MATCH',
         card_id: data.cardId,
         status: 'waiting',
-        match_mode: 'real',
+        match_mode: card && card.entry_amount > 0 ? 'real' : 'free',
         created_by: currentUserId,
         expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
         created_at: new Date().toISOString(),
@@ -254,10 +326,10 @@ export default function OneVsOneArenaView({
             match_id: data.matchId,
             user_id: currentUserId,
             player_position: 1,
-            ready_status: 'ready',
+            ready_status: 'pending',
             is_active: true,
             joined_at: new Date().toISOString(),
-            ready_at: new Date().toISOString(),
+            ready_at: null,
             room_viewed_at: null,
             profile: {
               display_name: userDisplayName,
@@ -271,14 +343,34 @@ export default function OneVsOneArenaView({
         result: null,
       });
     }
-  };
 
-  const handleQueueCancelled = () => {
-    setActiveMatch(null);
+    // Always hydrate authoritative server state (crucial when status === 'matched' for Player 2!)
+    // and refresh server props (wallet balance, active card counts).
+    await Promise.all([syncActiveMatch(), refreshAvailableMatches()]);
     router.refresh();
   };
 
-  const handleDirectJoin = async (matchCode: string, matchId: string) => {
+  const handleQueueCancelled = async () => {
+    setActiveMatch(null);
+    setBrowsingLobby(false);
+    await Promise.all([refreshAvailableMatches(), refreshHistory()]);
+    router.refresh();
+  };
+
+  const handleCancelActiveQueueFromLobby = async () => {
+    if (!activeMatch || activeMatch.status !== 'waiting') return;
+    setIsCancellingFromLobby(true);
+    setActionError(null);
+    const res = await cancelWaitingMatchAction(activeMatch.id);
+    setIsCancellingFromLobby(false);
+    if (!res.success) {
+      setActionError(res.error || 'Failed to cancel active matchmaking.');
+      return;
+    }
+    await handleQueueCancelled();
+  };
+
+  const executeDirectJoin = async (matchCode: string, matchId: string) => {
     setJoiningMatchId(matchId);
     setActionError(null);
 
@@ -286,11 +378,50 @@ export default function OneVsOneArenaView({
     setJoiningMatchId(null);
 
     if (!res.success) {
-      setActionError(res.error || 'Failed to join match.');
+      const msg = res.error || 'Failed to join match.';
+      setActionError(msg);
+      if (msg.toLowerCase().includes('already have an active')) {
+        await syncActiveMatch();
+      }
       return;
     }
 
-    await syncActiveMatch();
+    setBrowsingLobby(false);
+    await Promise.all([syncActiveMatch(), refreshAvailableMatches()]);
+    router.refresh();
+  };
+
+  const handleDirectJoin = async (matchCode: string, matchId: string) => {
+    if (!eligible) {
+      setPendingJoinAction({ type: 'direct', matchCode, matchId });
+      setShowEligibilityModal(true);
+      return;
+    }
+    await executeDirectJoin(matchCode, matchId);
+  };
+
+  const handleOpenEnterCode = () => {
+    if (!eligible) {
+      setPendingJoinAction({ type: 'modal', code: '' });
+      setShowEligibilityModal(true);
+      return;
+    }
+    setJoinModalCode('');
+    setShowJoinModal(true);
+  };
+
+  const handleEligibilityConfirmed = () => {
+    setLocalEligible(true);
+    setShowEligibilityModal(false);
+    const pending = pendingJoinAction;
+    setPendingJoinAction(null);
+    if (!pending) return;
+    if (pending.type === 'direct') {
+      executeDirectJoin(pending.matchCode, pending.matchId);
+    } else if (pending.type === 'modal') {
+      setJoinModalCode(pending.code);
+      setShowJoinModal(true);
+    }
   };
 
   const scrollToLeaderboard = () => {
@@ -307,21 +438,24 @@ export default function OneVsOneArenaView({
     }
   };
 
+  const ownWaitingMatch = activeMatch?.status === 'waiting' ? activeMatch : null;
+  const totalAvailableCount = availableMatches.length + (ownWaitingMatch ? 1 : 0);
+
   return (
     <div className="space-y-6 sm:space-y-8 min-w-0 max-w-full">
       {/* 1. Header Bar: User Greeting, Online Count, Wallet & Leaderboard Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#07074A] to-[#0A0A70] border border-white/15 shadow-xl text-white">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#07074A] to-[#0A0A70] border border-white/15 shadow-xl text-white min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="h-11 w-11 rounded-full bg-[#1E1EF5] border-2 border-[#FFFF00] flex items-center justify-center font-black text-sm text-[#FFFF00] shadow-md shadow-blue-600/30 shrink-0">
             {userDisplayName[0]?.toUpperCase() || 'P'}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-base sm:text-lg font-black font-display tracking-wide uppercase text-white">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-base sm:text-lg font-black font-display tracking-wide uppercase text-white truncate max-w-[180px] sm:max-w-[260px]">
                 {userDisplayName}
               </span>
               <div
-                className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-[#00E676]"
+                className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-[#00E676] shrink-0"
                 title="Connected to Live Arena"
               >
                 <span className="relative flex h-1.5 w-1.5">
@@ -331,16 +465,16 @@ export default function OneVsOneArenaView({
                 <span>Online</span>
               </div>
             </div>
-            <p className="text-xs text-white/60">eFootball Head-to-Head Arena</p>
+            <p className="text-xs text-white/60 truncate">eFootball Head-to-Head Arena</p>
           </div>
         </div>
 
         {/* Right Area: Wallet & Leaderboard Action */}
-        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap w-full sm:w-auto">
           {/* Wallet Balance Display */}
           <Link
             href="/dashboard/wallet"
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#08088F] hover:bg-[#1010C5] border border-[#00E676]/40 text-white transition-all group shadow-inner"
+            className="flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-[#08088F] hover:bg-[#1010C5] border border-[#00E676]/40 text-white transition-all group shadow-inner shrink-0"
           >
             <div className="h-6 w-6 rounded-full bg-[#00E676]/15 flex items-center justify-center text-[#00E676] shrink-0">
               <Wallet className="h-3.5 w-3.5" />
@@ -356,11 +490,21 @@ export default function OneVsOneArenaView({
             </span>
           </Link>
 
+          {/* History Tab Shortcut */}
+          <Button
+            onClick={() => setArenaModeTab('history')}
+            variant="outline"
+            className="rounded-xl border-white/20 text-white hover:bg-white/10 text-xs font-black uppercase tracking-wider h-10 px-3 sm:px-3.5 gap-1.5 cursor-pointer"
+          >
+            <History className="h-3.5 w-3.5 text-[#00E676]" />
+            <span>History</span>
+          </Button>
+
           {/* Leaderboard Jump Button */}
           <Button
             onClick={scrollToLeaderboard}
             variant="outline"
-            className="rounded-xl border-white/20 text-white hover:bg-white/10 text-xs font-black uppercase tracking-wider h-10 px-3.5 gap-1.5 cursor-pointer"
+            className="rounded-xl border-white/20 text-white hover:bg-white/10 text-xs font-black uppercase tracking-wider h-10 px-3 sm:px-3.5 gap-1.5 cursor-pointer"
           >
             <Trophy className="h-3.5 w-3.5 text-[#FFFF00]" />
             <span>Leaderboard</span>
@@ -368,12 +512,9 @@ export default function OneVsOneArenaView({
 
           {/* Join with Code Button */}
           <Button
-            onClick={() => {
-              setJoinModalCode('');
-              setShowJoinModal(true);
-            }}
+            onClick={handleOpenEnterCode}
             variant="outline"
-            className="rounded-xl border-[#FFFF00]/40 text-[#FFFF00] hover:bg-[#FFFF00]/10 text-xs font-black uppercase tracking-wider h-10 px-3.5 gap-1.5 cursor-pointer"
+            className="rounded-xl border-[#FFFF00]/40 text-[#FFFF00] hover:bg-[#FFFF00]/10 text-xs font-black uppercase tracking-wider h-10 px-3 sm:px-3.5 gap-1.5 cursor-pointer"
           >
             <KeyRound className="h-3.5 w-3.5" />
             <span>Enter Code</span>
@@ -383,19 +524,19 @@ export default function OneVsOneArenaView({
 
       {/* 2. Notification Bell Banner (Dismissible) */}
       {!dismissNotificationBanner && (
-        <div className="flex items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-[#1010C5] border border-[#FFFF00]/30 text-white shadow-lg animate-in fade-in duration-300">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-[#1010C5] border border-[#FFFF00]/30 text-white shadow-lg animate-in fade-in duration-300">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-8 w-8 rounded-full bg-[#FFFF00] text-[#08088F] flex items-center justify-center shrink-0 shadow-md">
               <Bell className="h-4 w-4 fill-current" />
             </div>
-            <span className="text-xs sm:text-sm font-bold text-white truncate">
+            <span className="text-xs sm:text-sm font-bold text-white leading-snug">
               Tap the bell to get notified the instant a new match opens
             </span>
           </div>
           <Button
             onClick={handleDismissBanner}
             size="sm"
-            className="rounded-full bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] text-xs font-black uppercase tracking-wider px-4 h-8 shrink-0 cursor-pointer shadow-md"
+            className="rounded-full bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] text-xs font-black uppercase tracking-wider px-4 h-8 shrink-0 cursor-pointer shadow-md self-end sm:self-auto"
           >
             Got it
           </Button>
@@ -403,7 +544,10 @@ export default function OneVsOneArenaView({
       )}
 
       {/* 4. Game Modes Segmented Navigation Bar (1V1, Super 4, Super 8) */}
-      <div className="flex items-center gap-2 p-1.5 bg-[#05053B] border border-white/15 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar shadow-inner">
+      <div
+        data-swipe-ignore="true"
+        className="no-swipe flex items-center gap-2 p-1.5 bg-[#05053B] border border-white/15 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar shadow-inner"
+      >
         {/* TAB 1: 1V1 */}
         <button
           onClick={() => setArenaModeTab('1v1')}
@@ -421,9 +565,9 @@ export default function OneVsOneArenaView({
                 ? 'bg-[#08088F] text-[#FFFF00]'
                 : 'bg-[#FF168B] text-white shadow-sm'
             }`}
-            title={`${availableMatches.length} Available Matches`}
+            title={`${availableMatches.length + (activeMatch?.status === 'waiting' ? 1 : 0)} Available Matches`}
           >
-            {availableMatches.length}
+            {availableMatches.length + (activeMatch?.status === 'waiting' ? 1 : 0)}
           </span>
         </button>
 
@@ -452,6 +596,30 @@ export default function OneVsOneArenaView({
           <Trophy className="h-4 w-4" />
           <span>Super 8</span>
         </button>
+
+        {/* TAB 4: MATCH HISTORY */}
+        <button
+          onClick={() => setArenaModeTab('history')}
+          className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider transition-all duration-200 cursor-pointer shrink-0 ${
+            arenaModeTab === 'history'
+              ? 'bg-[#FFFF00] text-[#08088F] shadow-md shadow-yellow-500/25 scale-[1.02]'
+              : 'text-white/70 hover:text-white hover:bg-white/5'
+          }`}
+        >
+          <History className="h-4 w-4" />
+          <span>History</span>
+          {liveHistory.length > 0 && (
+            <span
+              className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                arenaModeTab === 'history'
+                  ? 'bg-[#08088F] text-[#FFFF00]'
+                  : 'bg-white/15 text-white'
+              }`}
+            >
+              {liveHistory.length}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Action Error Message */}
@@ -467,51 +635,164 @@ export default function OneVsOneArenaView({
       {/* 5. TAB 1: 1V1 ARENA CONTENT */}
       {arenaModeTab === '1v1' && (
         <div className="space-y-8">
-          {activeMatch ? (
+          {activeMatch && browsingLobby && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <AlertTriangle className="h-5 w-5 text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-black uppercase tracking-wider text-white">
+                    {activeMatch.status === 'waiting'
+                      ? `Matchmaking Queue Active (${activeMatch.match_code})`
+                      : activeMatch.status === 'disputed'
+                      ? `Active Match Dispute Under Review (${activeMatch.match_code})`
+                      : `Active 1v1 Match in Progress (${activeMatch.match_code})`}
+                  </p>
+                  <p className="text-[11px] text-white/75">
+                    {activeMatch.status === 'waiting'
+                      ? `Searching for an opponent in ${activeMatch.card?.name || '1v1 Arena'}. Cancel your queue to enter a different tier.`
+                      : activeMatch.status === 'disputed'
+                      ? 'Your disputed fixture is awaiting administrative resolution. New 1v1 matches unlock once resolved.'
+                      : 'Your live 1v1 room is active. Return anytime to submit Room ID or scores.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  onClick={() => setBrowsingLobby(false)}
+                  className="rounded-full bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider h-9 px-5 shrink-0 cursor-pointer"
+                >
+                  {activeMatch.status === 'waiting' ? 'Open Queue Room' : 'View Match Room'}
+                </Button>
+                {activeMatch.status === 'waiting' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isCancellingFromLobby}
+                    onClick={handleCancelActiveQueueFromLobby}
+                    className="rounded-full border-red-400/50 text-red-300 hover:bg-red-500/15 font-bold text-xs h-9 px-4 shrink-0 cursor-pointer"
+                  >
+                    {isCancellingFromLobby ? 'Cancelling...' : 'Cancel Queue'}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeMatch && !browsingLobby ? (
             <OneVsOneMatchRoom
+              key={activeMatch.id}
               match={activeMatch}
               currentUserId={currentUserId}
               userDisplayName={userDisplayName}
               onRefreshRequested={syncActiveMatch}
               onQueueCancelled={handleQueueCancelled}
+              onBrowseLobby={() => setBrowsingLobby(true)}
             />
           ) : (
             <>
               {/* Available Matches Section */}
               <div className="space-y-4">
-                {availableMatches.length > 0 ? (
+                {totalAvailableCount > 0 ? (
                   <>
-                    <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-3">
-                      <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/15 pb-3">
+                      <div className="min-w-0">
                         <h3 className="text-lg sm:text-xl font-black font-display uppercase tracking-wider text-white flex items-center gap-2">
-                          <Swords className="h-5 w-5 text-[#FF168B]" />
-                          <span>Available Matches ({availableMatches.length})</span>
+                          <Swords className="h-5 w-5 text-[#FF168B] shrink-0" />
+                          <span>Available Matches ({totalAvailableCount})</span>
                         </h3>
                         <p className="text-xs text-white/60">
                           Open challenges waiting for opponents. Join instantly with one tap.
                         </p>
                       </div>
 
-                      <Button
-                        onClick={scrollToCreateMatch}
-                        className="rounded-full bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider h-10 px-5 gap-1.5 cursor-pointer shadow-lg shadow-yellow-500/20"
-                      >
-                        <Plus className="h-4 w-4" />
-                        <span>Create Match</span>
-                      </Button>
+                      {!activeMatch && (
+                        <Button
+                          onClick={scrollToCreateMatch}
+                          className="rounded-full bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider h-10 px-5 gap-1.5 cursor-pointer shadow-lg shadow-yellow-500/20 self-start sm:self-auto shrink-0"
+                        >
+                          <Plus className="h-4 w-4" />
+                          <span>Create Match</span>
+                        </Button>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                      {ownWaitingMatch && (
+                        <Card
+                          key={`own-${ownWaitingMatch.id}`}
+                          className="rounded-2xl bg-gradient-to-b from-[#1E1EF5]/40 to-[#080860] border-2 border-[#FFFF00]/60 p-4 sm:p-5 text-white shadow-xl flex flex-col justify-between gap-4 transition-all min-w-0"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[10px] font-black uppercase text-[#08088F] bg-[#FFFF00] px-2.5 py-0.5 rounded-full">
+                              Your Queue • {ownWaitingMatch.card?.name || '1v1'}
+                            </span>
+                            <span className="text-xs font-mono text-[#FFFF00] truncate">
+                              {ownWaitingMatch.match_code}
+                            </span>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="relative flex h-2.5 w-2.5 shrink-0">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00E676] opacity-75" />
+                                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#00E676]" />
+                              </span>
+                              <span className="text-sm font-bold text-white truncate">
+                                Waiting for Opponent...
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3 text-xs pt-1">
+                              <span className="text-white/60">
+                                Entry: <strong className="text-white">₹{ownWaitingMatch.card?.entry_amount || 0}</strong>
+                              </span>
+                              <span className="text-white/60">
+                                Payout:{' '}
+                                <strong className="text-[#00E676] font-display font-black">
+                                  ₹{ownWaitingMatch.card?.advertised_payout || 0}
+                                </strong>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/10">
+                            <Button
+                              onClick={() => setBrowsingLobby(false)}
+                              className="flex-1 rounded-xl bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider h-9 cursor-pointer transition-all shadow-md"
+                            >
+                              Open Room
+                            </Button>
+                            <Button
+                              onClick={() => setShareMatchTarget(ownWaitingMatch)}
+                              variant="outline"
+                              size="sm"
+                              className="rounded-xl border-white/20 text-white hover:bg-white/10 h-9 px-2.5 cursor-pointer"
+                              title="Share match link"
+                            >
+                              <Share2 className="h-3.5 w-3.5 text-[#FFFF00]" />
+                            </Button>
+                            <Button
+                              onClick={handleCancelActiveQueueFromLobby}
+                              disabled={isCancellingFromLobby}
+                              variant="outline"
+                              size="sm"
+                              className="rounded-xl border-red-400/40 text-red-300 hover:bg-red-500/15 h-9 px-2.5 text-xs font-bold cursor-pointer"
+                            >
+                              {isCancellingFromLobby ? '...' : 'Cancel'}
+                            </Button>
+                          </div>
+                        </Card>
+                      )}
+
                       {availableMatches.map((am) => (
                         <Card
                           key={am.id}
-                          className="rounded-2xl bg-gradient-to-b from-[#1010C5] to-[#080860] border border-white/20 hover:border-[#FFFF00]/50 p-4 sm:p-5 text-white shadow-xl flex flex-col justify-between gap-4 transition-all"
+                          className="rounded-2xl bg-gradient-to-b from-[#1010C5] to-[#080860] border border-white/20 hover:border-[#FFFF00]/50 p-4 sm:p-5 text-white shadow-xl flex flex-col justify-between gap-4 transition-all min-w-0"
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-[10px] font-black uppercase text-[#FF168B] bg-[#FF168B]/15 border border-[#FF168B]/35 px-2.5 py-0.5 rounded-full">
                               {am.card?.name || '1v1'}
                             </span>
-                            <span className="text-xs font-mono text-white/50">{am.match_code}</span>
+                            <span className="text-xs font-mono text-white/50 truncate">{am.match_code}</span>
                           </div>
 
                           <div className="space-y-1">
@@ -622,108 +903,32 @@ export default function OneVsOneArenaView({
               <div id="challenge-tiers" className="pt-4">
                 <OneVsOneCardGrid
                   cards={cards}
-                  isEligible={isEligible}
+                  isEligible={eligible}
+                  activeMatch={activeMatch}
+                  onResumeActiveMatch={() => setBrowsingLobby(false)}
+                  onActiveMatchCancelled={handleQueueCancelled}
+                  onActiveMatchDetected={syncActiveMatch}
+                  onEligibilityConfirmed={() => setLocalEligible(true)}
                   onMatchInitiated={handleMatchInitiated}
                 />
               </div>
-
-          {/* Recent Match History */}
-          <div className="space-y-4 pt-6 border-t border-white/15">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h3 className="text-lg font-black font-display uppercase tracking-wider text-white flex items-center gap-2">
-                <History className="h-4 w-4 text-[#FFFF00]" />
-                <span>Recent 1v1 Arena Matches</span>
-              </h3>
-
-              {historyMatches.length > 0 && (
-                <div className="flex items-center gap-1.5 p-1 bg-white/5 border border-white/10 rounded-full w-fit max-w-full overflow-x-auto no-scrollbar shrink-0">
-                  <button
-                    onClick={() => setHistoryFilter('all')}
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-                      historyFilter === 'all'
-                        ? 'bg-[#FFFF00] text-[#08088F]'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                  >
-                    All ({historyMatches.length})
-                  </button>
-                  <button
-                    onClick={() => setHistoryFilter('wins')}
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-                      historyFilter === 'wins'
-                        ? 'bg-[#00E676] text-[#08088F]'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                  >
-                    Wins ({historyMatches.filter((m) => m.result?.claimed_winner_id === currentUserId).length})
-                  </button>
-                  <button
-                    onClick={() => setHistoryFilter('losses')}
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-                      historyFilter === 'losses'
-                        ? 'bg-[#FF168B] text-white'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                  >
-                    Defeats ({historyMatches.filter((m) => m.result?.claimed_winner_id && m.result.claimed_winner_id !== currentUserId).length})
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {historyMatches.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-white/15 bg-white/5 p-6 text-center text-xs text-white/50">
-                No past matches recorded yet. Enter a challenge tier above to build your match history!
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {historyMatches
-                  .filter((m) => {
-                    if (historyFilter === 'wins') return m.result?.claimed_winner_id === currentUserId;
-                    if (historyFilter === 'losses') return m.result?.claimed_winner_id && m.result.claimed_winner_id !== currentUserId;
-                    return true;
-                  })
-                  .map((m) => {
-                    const isWin = m.result?.claimed_winner_id === currentUserId;
-                    return (
-                      <Card
-                        key={m.id}
-                        className="rounded-2xl bg-gradient-to-b from-[#1010C5] to-[#080860] border border-white/15 p-4 text-white flex items-center justify-between shadow-lg"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-black uppercase text-[#FF168B] bg-[#FF168B]/15 border border-[#FF168B]/35 px-2 py-0.5 rounded-full">
-                              {m.card?.name || '1v1'}
-                            </span>
-                            <span className="text-xs font-mono text-white/50">{m.match_code}</span>
-                          </div>
-                          <div className="text-sm font-bold text-white truncate">
-                            vs <span className="text-[#FFFF00]">{m.opponent?.profile?.display_name || 'Rival'}</span>
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <span
-                            className={`text-xs font-black uppercase px-2.5 py-1 rounded-full ${
-                              isWin
-                                ? 'bg-[#00E676]/20 text-[#00E676] border border-[#00E676]/40'
-                                : 'bg-[#FF168B]/20 text-[#FF168B] border border-[#FF168B]/40'
-                            }`}
-                          >
-                            {isWin ? 'Victory' : 'Defeat'}
-                          </span>
-                          <div className="text-xs font-mono text-white/60 mt-1">
-                            {m.result ? `${m.result.player_one_score} - ${m.result.player_two_score}` : 'Concluded'}
-                          </div>
-                        </div>
-                      </Card>
-                    );
-                  })}
-              </div>
-            )}
-          </div>
           </>
         )}
+
+          {/* Always-accessible Match History Section inside 1v1 view */}
+          <div className="pt-6 border-t border-white/15">
+            <OneVsOneHistorySection
+              historyMatches={liveHistory}
+              currentUserId={currentUserId}
+              stats={stats}
+              showStatsSummary={false}
+              title="Recent 1v1 Arena Matches"
+              onExploreTiers={() => {
+                setBrowsingLobby(true);
+                setTimeout(scrollToCreateMatch, 50);
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -798,7 +1003,24 @@ export default function OneVsOneArenaView({
         </div>
       )}
 
-      {/* 8. COMPETITIVE ARENA LEADERBOARD */}
+      {/* 8. TAB 4: DEDICATED MATCH HISTORY CONTENT */}
+      {arenaModeTab === 'history' && (
+        <div className="space-y-6">
+          <OneVsOneHistorySection
+            historyMatches={liveHistory}
+            currentUserId={currentUserId}
+            stats={stats}
+            showStatsSummary={true}
+            title="Complete 1v1 Match History"
+            onExploreTiers={() => {
+              setArenaModeTab('1v1');
+              setBrowsingLobby(true);
+            }}
+          />
+        </div>
+      )}
+
+      {/* 9. COMPETITIVE ARENA LEADERBOARD */}
       <div className="pt-6 border-t border-white/15">
         <ArenaLeaderboard initialEntries={initialLeaderboard} />
       </div>
@@ -807,10 +1029,16 @@ export default function OneVsOneArenaView({
       {showJoinModal && (
         <JoinMatchModal
           initialCode={joinModalCode}
-          onClose={() => setShowJoinModal(false)}
-          onJoined={async (matchId) => {
+          onClose={() => {
             setShowJoinModal(false);
+            clearJoinCodeParams();
+          }}
+          onJoined={async () => {
+            setShowJoinModal(false);
+            setBrowsingLobby(false);
+            clearJoinCodeParams();
             await syncActiveMatch();
+            router.refresh();
           }}
         />
       )}
@@ -822,6 +1050,17 @@ export default function OneVsOneArenaView({
           onClose={() => setShareMatchTarget(null)}
         />
       )}
+
+      {/* Age & Eligibility Confirmation Modal for Direct Join / Code Join */}
+      <OneVsOneEligibilityModal
+        isOpen={showEligibilityModal}
+        onClose={() => {
+          setShowEligibilityModal(false);
+          setPendingJoinAction(null);
+          clearJoinCodeParams();
+        }}
+        onConfirmed={handleEligibilityConfirmed}
+      />
     </div>
   );
 }

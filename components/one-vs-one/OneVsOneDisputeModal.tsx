@@ -72,7 +72,7 @@ export default function OneVsOneDisputeModal({
     <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
       <div className="fixed inset-0" onClick={isSubmitting ? undefined : onClose} />
 
-      <div className="relative w-full max-w-lg bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-blue-400/25 rounded-3xl shadow-2xl p-6 sm:p-7 z-10 text-white space-y-5 animate-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-lg max-h-[92vh] overflow-y-auto no-scrollbar bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-blue-400/25 rounded-3xl shadow-2xl p-5 sm:p-7 z-10 text-white space-y-5 animate-in zoom-in-95 duration-200">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-2xl bg-[#FF168B]/15 border border-[#FF168B]/30 flex items-center justify-center text-[#FF168B] shadow-[0_0_15px_rgba(255,22,139,0.25)] shrink-0">
@@ -136,7 +136,20 @@ export default function OneVsOneDisputeModal({
               type="file"
               accept="image/jpeg,image/png,image/webp"
               className="hidden"
-              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              onChange={(e) => {
+                const selected = e.target.files?.[0];
+                if (!selected) return;
+                if (!selected.type.startsWith('image/')) {
+                  setErrorMsg('Please select a valid image file (PNG, JPG, WEBP).');
+                  return;
+                }
+                if (selected.size > 10 * 1024 * 1024) {
+                  setErrorMsg('Image size cannot exceed 10MB.');
+                  return;
+                }
+                setErrorMsg(null);
+                setFile(selected);
+              }}
             />
             <div
               onClick={() => fileInputRef.current?.click()}
@@ -177,20 +190,20 @@ export default function OneVsOneDisputeModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-3 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2">
             <Button
               type="button"
               variant="ghost"
               onClick={onClose}
               disabled={isSubmitting}
-              className="rounded-full text-xs font-black uppercase tracking-wider text-white/70 hover:text-white hover:bg-white/10 h-10 px-4"
+              className="w-full sm:w-auto rounded-full text-xs font-black uppercase tracking-wider text-white/70 hover:text-white hover:bg-white/10 h-10 px-4"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting || !description.trim() || (reason === 'Wrong Score Marked by Opponent' && !file)}
-              className="rounded-full text-xs font-black uppercase tracking-wider bg-[#FFFF00] hover:bg-[#E6E600] text-[#08088F] h-10 px-6 shadow-lg shadow-[#FFFF00]/25 disabled:opacity-50 cursor-pointer"
+              className="w-full sm:w-auto rounded-full text-xs font-black uppercase tracking-wider bg-[#FFFF00] hover:bg-[#E6E600] text-[#08088F] h-auto min-h-10 py-2.5 px-6 whitespace-normal text-center shadow-lg shadow-[#FFFF00]/25 disabled:opacity-50 cursor-pointer"
             >
               {isSubmitting ? (
                 <span className="flex items-center gap-1.5">

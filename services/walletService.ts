@@ -33,6 +33,7 @@ import {
   isValidIfscCode,
   isValidUpiId,
 } from '@/lib/wallet/crypto';
+import { validateRedemptionAmountInr } from '@/lib/wallet/redemption';
 
 // Format helper
 export function paiseToInr(paise: number | bigint): number {
@@ -1195,10 +1196,15 @@ export async function requestPlayerWalletRedemption(
   newAvailableBalanceInr?: number;
 }> {
   try {
+    const amountCheck = validateRedemptionAmountInr(params.amountInr);
+    if (!amountCheck.valid) {
+      return { success: false, error: amountCheck.error };
+    }
+
     const adminClient = createAdminClient();
     const { data, error } = await (adminClient.rpc as any)('request_wallet_redemption', {
       p_user_id: userId,
-      p_amount_inr: params.amountInr,
+      p_amount_inr: amountCheck.normalizedInr,
       p_payment_method_id: params.paymentMethodId || null,
       p_upi_id: params.upiId ? params.upiId.trim() : null,
       p_notes: params.notes ? params.notes.trim() : null,
@@ -1242,16 +1248,21 @@ export async function requestPlayerPayout(
     notes?: string;
   }
 ): Promise<{ success: boolean; error?: string; payoutReference?: string; ticketNumber?: string; ticketId?: string }> {
-  const amount = params?.amountInr;
-  if (!amount || amount <= 0) {
-    // If no amount specified, check available balance
+  if (params?.amountInr === undefined) {
+    // When omitted, claim the full available balance
     const overview = await getPlayerWalletOverview(userId);
-    const available = overview.availableBalanceInr;
-    if (available < 10) {
-      return { success: false, error: 'Insufficient available balance to redeem (Minimum ₹10).' };
+    const availableCheck = validateRedemptionAmountInr(overview.availableBalanceInr);
+    if (!availableCheck.valid) {
+      return {
+        success: false,
+        error:
+          overview.availableBalanceInr < 10
+            ? 'Insufficient available balance to redeem (Minimum ₹10).'
+            : availableCheck.error,
+      };
     }
     return requestPlayerWalletRedemption(userId, {
-      amountInr: available,
+      amountInr: availableCheck.normalizedInr,
       paymentMethodId: params?.paymentMethodId,
       upiId: params?.upiId,
       notes: params?.notes,
@@ -1259,10 +1270,10 @@ export async function requestPlayerPayout(
   }
 
   return requestPlayerWalletRedemption(userId, {
-    amountInr: amount,
-    paymentMethodId: params?.paymentMethodId,
-    upiId: params?.upiId,
-    notes: params?.notes,
+    amountInr: params.amountInr,
+    paymentMethodId: params.paymentMethodId,
+    upiId: params.upiId,
+    notes: params.notes,
   });
 }
 

@@ -7,6 +7,7 @@ import {
   saveUserEligibility,
   getUserActiveOneVsOneMatch,
   getAvailableWaitingMatches,
+  getUserOneVsOneMatchHistory,
 } from '@/services/oneVsOneService';
 import type { OneVsOneMatchDetail, AvailableWaitingMatch } from '@/types/oneVsOne';
 
@@ -68,6 +69,9 @@ export async function joinOrCreateMatchAction(cardId: string): Promise<
 
     const supabase = await createClient();
 
+    // Ensure any expired waiting queue held by this user is cleaned up & refunded before matchmaking
+    await getUserActiveOneVsOneMatch(supabase, user.id);
+
     // Call atomic stored procedure
     const { data, error } = await (supabase.rpc as any)('join_or_create_one_vs_one_match', {
       p_card_id: cardId,
@@ -81,6 +85,7 @@ export async function joinOrCreateMatchAction(cardId: string): Promise<
     }
 
     revalidatePath('/dashboard/matches');
+    revalidatePath('/dashboard/wallet');
     return {
       success: true,
       data: {
@@ -371,16 +376,49 @@ export async function confirmMatchResultAction(params: FormData | { matchId: str
 
 /**
  * Generate a signed URL for a 1v1 screenshot storage path.
+ * Restricted to platform admins or verified match participants.
  */
 export async function getOneVsOneSignedUrlAction(storagePath: string): Promise<{ success: boolean; url?: string; error?: string }> {
   try {
-    if (!storagePath) {
-      return { success: false, error: 'Storage path is required.' };
+    const { user, isAdmin } = await getAuthenticatedUser();
+    if (!user) {
+      return { success: false, error: 'Authentication required.' };
     }
+
+    const normalizedPath = storagePath?.trim();
+    if (!normalizedPath || normalizedPath.startsWith('/') || normalizedPath.includes('..') || normalizedPath.includes('\\')) {
+      return { success: false, error: 'Invalid storage path.' };
+    }
+
     const adminClient = await getAdminOrAuthClient();
+
+    if (!isAdmin) {
+      const pathMatch = normalizedPath.match(
+        /^1v1\/(?:(disputes|credit_tickets)\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([^/]+)$/i
+      );
+      if (!pathMatch) {
+        return { success: false, error: 'Unauthorized: Invalid proof asset scope.' };
+      }
+
+      const [, subFolder, matchId, fileName] = pathMatch;
+      if (subFolder === 'credit_tickets' && !fileName.startsWith(`${user.id}_`)) {
+        return { success: false, error: 'Unauthorized: Access denied to support ticket evidence.' };
+      }
+
+      const { data: membership, error: memberErr } = await (adminClient.from('one_vs_one_match_players') as any)
+        .select('id')
+        .eq('match_id', matchId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (memberErr || !membership) {
+        return { success: false, error: 'Unauthorized: Only match participants may access this screenshot.' };
+      }
+    }
+
     const { data, error } = await adminClient.storage
       .from('payment-proofs')
-      .createSignedUrl(storagePath, 7200);
+      .createSignedUrl(normalizedPath, 7200);
 
     if (error || !data?.signedUrl) {
       return { success: false, error: error?.message || 'Failed to generate signed URL.' };
@@ -417,6 +455,14 @@ export async function disputeMatchResultAction(formData: FormData): Promise<Acti
 
     let evidenceUrl: string | null = null;
     if (file && file.size > 0) {
+      const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
+      if (!validTypes.includes(file.type)) {
+        return { success: false, error: 'Supported screenshot formats: JPG, PNG, WEBP.' };
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        return { success: false, error: 'Screenshot file size exceeds 5MB limit.' };
+      }
+
       const fileExt = file.name.split('.').pop()?.toLowerCase() || 'png';
       const storagePath = `1v1/disputes/${matchId}/${user.id}_${Date.now()}.${fileExt}`;
       const adminClient = await getAdminOrAuthClient();
@@ -427,7 +473,11 @@ export async function disputeMatchResultAction(formData: FormData): Promise<Acti
         .from('payment-proofs')
         .upload(storagePath, buffer, { contentType: file.type, upsert: true });
 
-      if (!uploadErr) evidenceUrl = storagePath;
+      if (uploadErr) {
+        return { success: false, error: `Failed to upload dispute screenshot: ${uploadErr.message}` };
+      }
+
+      evidenceUrl = storagePath;
     }
 
     const supabase = await createClient();
@@ -838,6 +888,9 @@ export async function joinWaitingMatchByCodeAction(matchCode: string): Promise<
     const cleanCode = matchCode.trim().toUpperCase();
     const adminClient = await getAdminOrAuthClient();
 
+    // Ensure any expired waiting queue held by this user is cleaned up & refunded before joining
+    await getUserActiveOneVsOneMatch(adminClient, user.id);
+
     // Call atomic PostgreSQL stored procedure: locks match & player wallet, strictly checks balance, deducts fee, and pairs
     const { data: result, error: rpcErr } = await (adminClient.rpc as any)('join_waiting_match_by_code', {
       p_match_code: cleanCode,
@@ -902,5 +955,23 @@ export async function getAvailableWaitingMatchesAction(): Promise<ActionResult<A
   } catch (err: any) {
     console.error('[getAvailableWaitingMatchesAction] Error:', err);
     return { success: false, error: err.message || 'Failed to fetch available matches.' };
+  }
+}
+
+/**
+ * Fetches the authenticated user's 1v1 match history for immediate client reconciliation.
+ */
+export async function getUserMatchHistoryAction(): Promise<ActionResult<OneVsOneMatchDetail[]>> {
+  try {
+    const { user } = await getAuthenticatedUser();
+    if (!user) {
+      return { success: false, error: 'Unauthorized. Please sign in.' };
+    }
+    const supabase = await createClient();
+    const res = await getUserOneVsOneMatchHistory(supabase, user.id, 30);
+    return { success: true, data: res.data || [] };
+  } catch (err: any) {
+    console.error('[getUserMatchHistoryAction] Error:', err);
+    return { success: false, error: err.message || 'Failed to fetch match history.' };
   }
 }

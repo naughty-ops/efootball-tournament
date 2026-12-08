@@ -20,19 +20,24 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import type { OneVsOneCard } from '@/types/oneVsOne';
+import type { OneVsOneCard, OneVsOneMatchDetail } from '@/types/oneVsOne';
 import OneVsOneEligibilityModal from './OneVsOneEligibilityModal';
-import { joinOrCreateMatchAction } from '@/app/actions/oneVsOneActions';
+import { joinOrCreateMatchAction, cancelWaitingMatchAction } from '@/app/actions/oneVsOneActions';
 
 interface OneVsOneCardGridProps {
   cards: OneVsOneCard[];
   isEligible: boolean;
+  activeMatch?: OneVsOneMatchDetail | null;
+  onResumeActiveMatch?: () => void;
+  onActiveMatchCancelled?: () => void;
+  onActiveMatchDetected?: () => void | Promise<void>;
+  onEligibilityConfirmed?: () => void;
   onMatchInitiated: (data: {
     matchId: string;
     matchCode?: string;
     status?: string;
     cardId: string;
-  }) => void;
+  }) => void | Promise<void>;
 }
 
 interface TierTheme {
@@ -138,12 +143,19 @@ function getTierTheme(entry: number, idx: number): TierTheme {
 export default function OneVsOneCardGrid({
   cards,
   isEligible: initialEligible,
+  activeMatch = null,
+  onResumeActiveMatch,
+  onActiveMatchCancelled,
+  onActiveMatchDetected,
+  onEligibilityConfirmed,
   onMatchInitiated,
 }: OneVsOneCardGridProps) {
-  const [isEligible, setIsEligible] = useState(initialEligible);
+  const [localEligible, setLocalEligible] = useState(initialEligible);
+  const isEligible = initialEligible || localEligible;
   const [showEligibilityModal, setShowEligibilityModal] = useState(false);
   const [pendingCardId, setPendingCardId] = useState<string | null>(null);
   const [loadingCardId, setLoadingCardId] = useState<string | null>(null);
+  const [isCancellingActive, setIsCancellingActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Horizontal scroll container ref & controls
@@ -155,33 +167,60 @@ export default function OneVsOneCardGrid({
     const el = scrollContainerRef.current;
     if (!el) return;
     const { scrollLeft, scrollWidth, clientWidth } = el;
-    setCanScrollLeft(scrollLeft > 10);
-    setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 10);
+    setCanScrollLeft(scrollLeft > 8);
+    setCanScrollRight(Math.ceil(scrollLeft + clientWidth) < scrollWidth - 8);
   }, []);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    checkScroll();
+    const initCheck = setTimeout(checkScroll, 0);
     el.addEventListener('scroll', checkScroll, { passive: true });
     window.addEventListener('resize', checkScroll);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(checkScroll);
+      observer.observe(el);
+    }
+
     return () => {
+      clearTimeout(initCheck);
       el.removeEventListener('scroll', checkScroll);
       window.removeEventListener('resize', checkScroll);
+      observer?.disconnect();
     };
   }, [checkScroll, cards]);
 
   const handleScroll = (direction: 'left' | 'right') => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    const scrollAmount = Math.max(el.clientWidth * 0.75, 320);
+    const scrollAmount = Math.max(el.clientWidth * 0.75, 280);
     el.scrollBy({
       left: direction === 'left' ? -scrollAmount : scrollAmount,
       behavior: 'smooth',
     });
   };
 
+  const handleCancelActiveQueue = async () => {
+    if (!activeMatch || activeMatch.status !== 'waiting') return;
+    setIsCancellingActive(true);
+    setErrorMsg(null);
+    const res = await cancelWaitingMatchAction(activeMatch.id);
+    setIsCancellingActive(false);
+    if (!res.success) {
+      setErrorMsg(res.error || 'Failed to cancel active matchmaking queue.');
+      return;
+    }
+    onActiveMatchCancelled?.();
+  };
+
   const handleCardClick = async (cardId: string) => {
+    if (activeMatch) {
+      onResumeActiveMatch?.();
+      return;
+    }
+
     if (!isEligible) {
       setPendingCardId(cardId);
       setShowEligibilityModal(true);
@@ -199,11 +238,15 @@ export default function OneVsOneCardGrid({
     setLoadingCardId(null);
 
     if (!res.success || !res.data) {
-      setErrorMsg(res.error || 'Failed to enter match queue. Please try again.');
+      const msg = res.error || 'Failed to enter match queue. Please try again.';
+      setErrorMsg(msg);
+      if (msg.toLowerCase().includes('already have an active')) {
+        await onActiveMatchDetected?.();
+      }
       return;
     }
 
-    onMatchInitiated({
+    await onMatchInitiated({
       matchId: res.data.matchId,
       matchCode: res.data.matchCode,
       status: res.data.status,
@@ -212,7 +255,8 @@ export default function OneVsOneCardGrid({
   };
 
   const handleEligibilityConfirmed = () => {
-    setIsEligible(true);
+    setLocalEligible(true);
+    onEligibilityConfirmed?.();
     setShowEligibilityModal(false);
     if (pendingCardId) {
       const cardToJoin = pendingCardId;
@@ -257,7 +301,10 @@ export default function OneVsOneCardGrid({
           </div>
 
           {/* Desktop & Mobile Scroll Buttons */}
-          <div className="flex items-center gap-1.5 ml-auto sm:ml-0 bg-white/5 border border-white/10 rounded-full p-1 shadow-inner">
+          <div
+            data-swipe-ignore="true"
+            className="no-swipe flex items-center gap-1.5 ml-auto sm:ml-0 bg-white/5 border border-white/10 rounded-full p-1 shadow-inner"
+          >
             <button
               onClick={() => handleScroll('left')}
               disabled={!canScrollLeft}
@@ -289,6 +336,47 @@ export default function OneVsOneCardGrid({
         </div>
       </div>
 
+      {activeMatch && (
+        <div className="p-4 rounded-2xl bg-[#FFFF00]/10 border border-[#FFFF00]/40 text-xs text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+          <div className="space-y-0.5 min-w-0">
+            <span className="font-black uppercase tracking-wider text-[#FFFF00] block">
+              {activeMatch.status === 'waiting'
+                ? `Active Queue Open (${activeMatch.match_code})`
+                : `Active Match in Progress (${activeMatch.match_code})`}
+            </span>
+            <p className="text-white/75 leading-relaxed">
+              {activeMatch.status === 'waiting'
+                ? `You are already queued in ${activeMatch.card?.name || '1v1 Arena'}. Resume your room or cancel the queue to pick another tier.`
+                : 'Finish or resolve your active match before starting another tier challenge.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onResumeActiveMatch && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onResumeActiveMatch}
+                className="rounded-full bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs uppercase tracking-wider px-4 h-9 cursor-pointer"
+              >
+                Open Active Room
+              </Button>
+            )}
+            {activeMatch.status === 'waiting' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isCancellingActive}
+                onClick={handleCancelActiveQueue}
+                className="rounded-full border-red-400/50 text-red-300 hover:bg-red-500/15 text-xs font-bold px-4 h-9 cursor-pointer"
+              >
+                {isCancellingActive ? 'Cancelling...' : 'Cancel & Refund'}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {errorMsg && (
         <div className="p-4 rounded-2xl bg-red-950/40 border border-red-500/30 text-xs text-red-400 font-bold animate-in fade-in flex items-center justify-between gap-3 shadow-lg">
           <span>{errorMsg}</span>
@@ -304,21 +392,26 @@ export default function OneVsOneCardGrid({
       )}
 
       {/* Horizontally Scrollable Cards Container with Snap */}
-      <div className="relative group/scroll-area">
+      <div
+        data-swipe-ignore="true"
+        className="relative group/scroll-area no-swipe"
+      >
         {/* Left Fade Indicator Mask (Desktop hint) */}
         {canScrollLeft && (
-          <div className="hidden sm:block absolute left-0 top-0 bottom-4 w-12 bg-gradient-to-r from-[#050530] to-transparent z-20 pointer-events-none rounded-l-[28px]" />
+          <div className="hidden sm:block absolute left-0 top-0 bottom-4 w-8 sm:w-10 bg-gradient-to-r from-[#08088F]/80 to-transparent z-20 pointer-events-none rounded-l-[28px]" />
         )}
 
         {/* Right Fade Indicator Mask (Desktop hint) */}
         {canScrollRight && (
-          <div className="hidden sm:block absolute right-0 top-0 bottom-4 w-12 bg-gradient-to-l from-[#050530] to-transparent z-20 pointer-events-none rounded-r-[28px]" />
+          <div className="hidden sm:block absolute right-0 top-0 bottom-4 w-8 sm:w-10 bg-gradient-to-l from-[#08088F]/80 to-transparent z-20 pointer-events-none rounded-r-[28px]" />
         )}
 
         {/* The Scrollable Row */}
         <div
           ref={scrollContainerRef}
-          className="flex gap-4 sm:gap-6 overflow-x-auto pb-4 pt-1 px-1 snap-x snap-mandatory scroll-smooth no-scrollbar items-stretch"
+          data-swipe-ignore="true"
+          style={{ touchAction: 'pan-x pan-y', WebkitOverflowScrolling: 'touch' }}
+          className="no-swipe flex gap-3.5 sm:gap-5 overflow-x-auto overscroll-x-contain pb-4 pt-3 px-1 snap-x snap-proximity no-scrollbar items-stretch"
           tabIndex={0}
           role="region"
           aria-label="Challenge Tiers carousel"
@@ -337,7 +430,7 @@ export default function OneVsOneCardGrid({
             return (
               <Card
                 key={card.id}
-                className={`w-[290px] sm:w-[325px] md:w-[340px] shrink-0 snap-start relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border transition-all duration-300 shadow-xl group flex flex-col justify-between p-6 sm:p-7 text-white hover:-translate-y-1.5 ${theme.borderClass}`}
+                className={`w-[min(82vw,300px)] sm:w-[320px] md:w-[340px] shrink-0 snap-start relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border transition-all duration-300 shadow-xl group flex flex-col justify-between p-5 sm:p-7 text-white hover:-translate-y-1.5 ${theme.borderClass}`}
               >
                 {/* Ambient glow accent */}
                 <div
@@ -412,13 +505,23 @@ export default function OneVsOneCardGrid({
                 <div className="pt-6 relative z-10">
                   <Button
                     onClick={() => handleCardClick(card.id)}
-                    disabled={isLoading}
+                    disabled={isLoading || isCancellingActive}
                     className="w-full rounded-full text-xs font-black uppercase tracking-wider h-11 bg-[#FFFF00] hover:bg-[#E6E600] text-[#08088F] shadow-lg shadow-yellow-500/25 active:scale-95 transition-all duration-200 gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isLoading ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin text-[#08088F]" />
                         <span>Entering Arena...</span>
+                      </>
+                    ) : activeMatch ? (
+                      <>
+                        <Swords className="h-4 w-4" />
+                        <span>
+                          {activeMatch.card_id === card.id
+                            ? 'Open Your Active Match'
+                            : 'Active Match In Progress'}
+                        </span>
+                        <ArrowRight className="h-4 w-4 ml-auto" />
                       </>
                     ) : (
                       <>
@@ -435,7 +538,10 @@ export default function OneVsOneCardGrid({
         </div>
 
         {/* Bottom Swipe Guidance Hint for Mobile */}
-        <div className="flex items-center justify-center gap-2 pt-2 text-[11px] text-white/50 sm:hidden">
+        <div
+          data-swipe-ignore="true"
+          className="no-swipe flex items-center justify-center gap-2 pt-2 text-[11px] text-white/50 sm:hidden"
+        >
           <ChevronLeft className="h-3.5 w-3.5 animate-pulse" />
           <span>Swipe horizontally to explore all tiers up to ₹{maxEntry.toFixed(0)}</span>
           <ChevronRight className="h-3.5 w-3.5 animate-pulse" />

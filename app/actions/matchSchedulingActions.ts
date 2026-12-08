@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient, getAdminOrAuthClient, isServiceRoleConfigured } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin, getAuthenticatedUser } from '@/lib/auth/server';
 import { submitMatchResult } from '@/services/matchService';
 
@@ -993,6 +994,11 @@ export async function submitMatchScreenshotProofAction(data: {
  */
 export async function checkMatchTimeoutAction(matchId: string, tournamentId: string): Promise<ActionResult> {
   try {
+    const { user, isAdmin } = await getAuthenticatedUser();
+    if (!user) {
+      return { success: false, error: 'Authentication required' };
+    }
+
     const adminClient = await getAdminOrAuthClient();
     const { data: match, error: fetchErr } = await (adminClient.from('matches') as any)
       .select('id, status, actual_start_time, completion_deadline, participant_a, participant_b')
@@ -1001,6 +1007,21 @@ export async function checkMatchTimeoutAction(matchId: string, tournamentId: str
 
     if (fetchErr || !match) {
       return { success: false, error: 'Match not found' };
+    }
+
+    if (!isAdmin) {
+      const participantIds = [match.participant_a, match.participant_b].filter(Boolean);
+      const { data: ownParticipant } = participantIds.length
+        ? await (adminClient.from('participants') as any)
+            .select('id')
+            .in('id', participantIds)
+            .eq('user_id', user.id)
+            .maybeSingle()
+        : { data: null };
+
+      if (!ownParticipant) {
+        return { success: false, error: 'Unauthorized: Only match participants or administrators may evaluate match timeouts.' };
+      }
     }
 
     const now = new Date();
@@ -1054,7 +1075,8 @@ export async function checkMatchTimeoutAction(matchId: string, tournamentId: str
  */
 export async function evaluateOverdueMatchesAction(tournamentId?: string): Promise<ActionResult> {
   try {
-    const adminClient = await getAdminOrAuthClient();
+    await requireAdmin('moderator');
+    const adminClient = createAdminClient();
     const { data, error } = await (adminClient.rpc as any)('evaluate_overdue_matches', {
       p_tournament_id: tournamentId || null,
     });

@@ -27,11 +27,17 @@ export default function MatchmakingInProgressBanner({
   const [showShareModal, setShowShareModal] = useState(false);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setElapsed((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
+    const update = () => {
+      const createdMs = match.created_at ? new Date(match.created_at).getTime() : Date.now();
+      setElapsed(Math.max(0, Math.floor((Date.now() - createdMs) / 1000)));
+    };
+    const initialTimer = setTimeout(update, 0);
+    const timer = setInterval(update, 1000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
+  }, [match.created_at]);
 
   const formatElapsed = (sec: number) => {
     const mins = Math.floor(sec / 60);
