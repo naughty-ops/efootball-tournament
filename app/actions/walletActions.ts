@@ -19,6 +19,7 @@ import {
 } from '@/services/walletService';
 import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
 import { uploadPaymentProof } from '@/lib/cloudinary/payment-proof';
+import { validateRedemptionAmountInr } from '@/lib/wallet/redemption';
 import { PaymentMethodType, PayoutStatus, WalletPaymentSettings, WalletDepositRecord } from '@/types/wallet';
 
 export interface ActionResult<T = any> {
@@ -141,11 +142,15 @@ export async function requestRedeemAmountAction(params: {
       return { success: false, error: 'Authentication required. Please sign in.' };
     }
 
-    if (!params.amountInr || params.amountInr < 10) {
-      return { success: false, error: 'Minimum redemption amount is ₹10.' };
+    const amountCheck = validateRedemptionAmountInr(params.amountInr);
+    if (!amountCheck.valid) {
+      return { success: false, error: amountCheck.error };
     }
 
-    const res = await requestPlayerWalletRedemption(user.id, params);
+    const res = await requestPlayerWalletRedemption(user.id, {
+      ...params,
+      amountInr: amountCheck.normalizedInr,
+    });
     if (!res.success) {
       return { success: false, error: res.error };
     }
@@ -187,7 +192,16 @@ export async function requestPayoutAction(params?: {
       return { success: false, error: 'Authentication required. Please sign in.' };
     }
 
-    const res = await requestPlayerPayout(user.id, params);
+    let normalizedParams = params;
+    if (params?.amountInr !== undefined) {
+      const amountCheck = validateRedemptionAmountInr(params.amountInr);
+      if (!amountCheck.valid) {
+        return { success: false, error: amountCheck.error };
+      }
+      normalizedParams = { ...params, amountInr: amountCheck.normalizedInr };
+    }
+
+    const res = await requestPlayerPayout(user.id, normalizedParams);
     if (!res.success) {
       return { success: false, error: res.error };
     }

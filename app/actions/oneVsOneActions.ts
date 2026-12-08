@@ -376,16 +376,49 @@ export async function confirmMatchResultAction(params: FormData | { matchId: str
 
 /**
  * Generate a signed URL for a 1v1 screenshot storage path.
+ * Restricted to platform admins or verified match participants.
  */
 export async function getOneVsOneSignedUrlAction(storagePath: string): Promise<{ success: boolean; url?: string; error?: string }> {
   try {
-    if (!storagePath) {
-      return { success: false, error: 'Storage path is required.' };
+    const { user, isAdmin } = await getAuthenticatedUser();
+    if (!user) {
+      return { success: false, error: 'Authentication required.' };
     }
+
+    const normalizedPath = storagePath?.trim();
+    if (!normalizedPath || normalizedPath.startsWith('/') || normalizedPath.includes('..') || normalizedPath.includes('\\')) {
+      return { success: false, error: 'Invalid storage path.' };
+    }
+
     const adminClient = await getAdminOrAuthClient();
+
+    if (!isAdmin) {
+      const pathMatch = normalizedPath.match(
+        /^1v1\/(?:(disputes|credit_tickets)\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([^/]+)$/i
+      );
+      if (!pathMatch) {
+        return { success: false, error: 'Unauthorized: Invalid proof asset scope.' };
+      }
+
+      const [, subFolder, matchId, fileName] = pathMatch;
+      if (subFolder === 'credit_tickets' && !fileName.startsWith(`${user.id}_`)) {
+        return { success: false, error: 'Unauthorized: Access denied to support ticket evidence.' };
+      }
+
+      const { data: membership, error: memberErr } = await (adminClient.from('one_vs_one_match_players') as any)
+        .select('id')
+        .eq('match_id', matchId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (memberErr || !membership) {
+        return { success: false, error: 'Unauthorized: Only match participants may access this screenshot.' };
+      }
+    }
+
     const { data, error } = await adminClient.storage
       .from('payment-proofs')
-      .createSignedUrl(storagePath, 7200);
+      .createSignedUrl(normalizedPath, 7200);
 
     if (error || !data?.signedUrl) {
       return { success: false, error: error?.message || 'Failed to generate signed URL.' };
