@@ -257,6 +257,7 @@ export async function publishKnockoutDraft(
   for (const m of allMatches) {
     const isTempId = m.id.startsWith('temp_');
     const matchPayload = {
+      tournament_id: tournamentId,
       round_id: m.round_id,
       match_position: m.match_position,
       participant_a: m.participant_a || null,

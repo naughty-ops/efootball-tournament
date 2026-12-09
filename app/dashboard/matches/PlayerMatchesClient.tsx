@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Swords,
-  Calendar,
   Radio,
   Flame,
   CheckCircle2,
@@ -19,9 +18,7 @@ import {
   Shield,
   Search,
   User,
-  Play,
   ShieldAlert,
-  Loader2,
   Flag,
   FileImage,
   UploadCloud,
@@ -30,20 +27,14 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { cn, formatDate } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { SwipeableTabBar, SwipeableTabContainer } from '@/components/ui/SwipeableTabs';
 import type { PlayerMatchItem } from '@/services/playerDashboardService';
 import OpponentWhatsAppButton from '@/components/dashboard/OpponentWhatsAppButton';
-import MatchCountdownTimer from '@/components/match/MatchCountdownTimer';
 import ReportMatchIssueModal from '@/components/match/ReportMatchIssueModal';
 import SubmitMatchScoreModal from '@/components/match/SubmitMatchScoreModal';
 import UploadMatchEvidenceModal from '@/components/match/UploadMatchEvidenceModal';
 import { usePlayerDashboardTabStore } from '@/lib/stores/useTabStateStore';
-import {
-  recordPlayerCheckinAction,
-  requestWalkoverAction,
-  startPlayerMatchAction,
-} from '@/app/actions/matchSchedulingActions';
 
 interface PlayerMatchesClientProps {
   initialMatches: PlayerMatchItem[];
@@ -66,7 +57,6 @@ export default function PlayerMatchesClient({
   const router = useRouter();
   const { matchesFilter: selectedTab, setMatchesFilter: setSelectedTab } = usePlayerDashboardTabStore();
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [disputeModalMatch, setDisputeModalMatch] = useState<PlayerMatchItem | null>(null);
   const [submitScoreMatch, setSubmitScoreMatch] = useState<PlayerMatchItem | null>(null);
@@ -86,55 +76,6 @@ export default function PlayerMatchesClient({
   const handleSearchChange = (q: string) => {
     setSearchQuery(q);
     setCurrentPage(1);
-  };
-
-  const handleStartMatch = async (match: PlayerMatchItem) => {
-    if (!match.userParticipantId) {
-      setFeedbackMsg({ type: 'error', text: 'Participant ID not found for this match' });
-      return;
-    }
-
-    setActionLoadingId(match.id);
-    setFeedbackMsg(null);
-
-    const res = await startPlayerMatchAction(match.id, match.userParticipantId);
-    setActionLoadingId(null);
-
-    if (!res.success) {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to start match' });
-      return;
-    }
-
-    setFeedbackMsg({
-      type: 'success',
-      text: res.message || 'Confirmed start! Waiting for opponent confirmation.',
-    });
-    router.refresh();
-  };
-
-  const handleRequestWalkover = async (match: PlayerMatchItem) => {
-    if (!match.userParticipantId) {
-      setFeedbackMsg({ type: 'error', text: 'Participant ID not found' });
-      return;
-    }
-
-    if (!window.confirm('Are you sure you want to request a walkover? This will be verified by the admin desk.')) {
-      return;
-    }
-
-    setActionLoadingId(match.id);
-    setFeedbackMsg(null);
-
-    const res = await requestWalkoverAction(match.id, match.userParticipantId, 'Opponent no-show after grace period');
-    setActionLoadingId(null);
-
-    if (!res.success) {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to request walkover' });
-      return;
-    }
-
-    setFeedbackMsg({ type: 'success', text: res.message || 'Walkover request filed for review' });
-    router.refresh();
   };
 
   // Calculate real, data-backed match metrics
@@ -392,32 +333,8 @@ export default function PlayerMatchesClient({
             const isReview = ['UNDER_REVIEW', 'ADMIN_REVIEW', 'DISPUTED', 'RESULT_PENDING_ADMIN'].includes(statusUpper);
             const isWon = m.result === 'win';
             const isLost = m.result === 'loss';
-            const isLoadingThis = actionLoadingId === m.id;
-
-            const checkinTime = m.checkinDeadline
-              ? new Date(m.checkinDeadline).getTime()
-              : m.scheduledTime
-              ? new Date(m.scheduledTime).getTime() + (m.gracePeriodMinutes ?? 15) * 60 * 1000
-              : null;
-            const gracePeriodExpired = checkinTime ? Date.now() > checkinTime : false;
-
-            const bothStarted = Boolean(
-              (m.userStartedAt && m.opponentStartedAt) ||
-              m.actualStartTime ||
-              isInProgress ||
-              isDisputed ||
-              isTimeout
-            );
-
-            const canStartMatch = !m.userStartedAt && !isCompleted && !isReview && !bothStarted;
-            const canSubmitScore = bothStarted && !isCompleted && !isTimeout;
-            const canRequestWalkover =
-              Boolean(m.userStartedAt) &&
-              !m.opponentStartedAt &&
-              gracePeriodExpired &&
-              !m.walkoverRequestedBy &&
-              !isCompleted &&
-              !isReview;
+            const hasOpponent = Boolean(m.opponentParticipantId);
+            const canSubmitScore = hasOpponent && !isCompleted && !isReview;
 
             return (
               <Card
@@ -528,11 +445,11 @@ export default function PlayerMatchesClient({
                 {isTimeout && (
                   <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2">
-                      <Clock className="w-4 h-4 shrink-0 text-amber-400" />
+                      <ShieldAlert className="w-4 h-4 shrink-0 text-amber-400" />
                       <div>
-                        <span className="font-bold">30-Minute Result Window Expired</span>
+                        <span className="font-bold">Pending Admin Review</span>
                         <p className="text-[11px] text-amber-300/80">
-                          Submission deadline passed without verified results. An administrator is reviewing this match.
+                          An administrator is reviewing this match.
                         </p>
                       </div>
                     </div>
@@ -549,8 +466,8 @@ export default function PlayerMatchesClient({
                   </div>
                 )}
 
-                {/* Score Submission Status Banner for In-Progress Matches */}
-                {bothStarted && !isCompleted && !isDisputed && !isTimeout && (
+                {/* Score Submission Status Banner */}
+                {canSubmitScore && (
                   <div className="p-2.5 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-200 text-xs flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       {m.userSubmission ? (
@@ -564,8 +481,10 @@ export default function PlayerMatchesClient({
                             Your submission: <strong className="text-white font-mono">{m.userSubmission.myScore} - {m.userSubmission.opponentScore}</strong>
                             {m.opponentSubmission ? ' • Opponent submitted' : ' • Waiting for opponent score'}
                           </>
+                        ) : m.opponentSubmission ? (
+                          <>Opponent submitted their score. Submit final score to verify.</>
                         ) : (
-                          <>30-min Result Window Active. Submit final score when finished.</>
+                          <>Submit final score when your match is finished.</>
                         )}
                       </span>
                     </div>
@@ -592,23 +511,6 @@ export default function PlayerMatchesClient({
                   </div>
                 )}
 
-                {/* Countdown & Timing Ribbon */}
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5 text-xs text-white/70">
-                    <Calendar className="h-3.5 w-3.5 text-white/50" />
-                    <span>{m.scheduledTime ? formatDate(m.scheduledTime) : 'Schedule pending'}</span>
-                  </div>
-                  <MatchCountdownTimer
-                    scheduledTime={m.scheduledTime}
-                    checkinDeadline={m.checkinDeadline}
-                    completionDeadline={m.submissionDeadline || m.completionDeadline}
-                    status={m.status}
-                    isLive={m.isLive}
-                    userStarted={Boolean(m.userStartedAt)}
-                    opponentStarted={Boolean(m.opponentStartedAt)}
-                  />
-                </div>
-
                 {/* Score / Matchup Display */}
                 <div className="grid grid-cols-7 items-center gap-1.5 sm:gap-2 py-3.5 bg-[#0A0A7A]/70 rounded-2xl px-3 sm:px-4 border border-white/10 min-h-[76px]">
                   {/* You */}
@@ -628,7 +530,7 @@ export default function PlayerMatchesClient({
 
                   {/* Scoreboard */}
                   <div className="col-span-1 text-center shrink-0">
-                    {isCompleted || m.isLive ? (
+                    {isCompleted ? (
                       <div className="flex flex-col items-center">
                         <div className="flex items-center gap-1.5 text-xl font-black text-[#FFFF00] font-display">
                           <span>{m.userScore}</span>
@@ -641,13 +543,13 @@ export default function PlayerMatchesClient({
                           </span>
                         )}
                       </div>
-                    ) : bothStarted ? (
+                    ) : m.userSubmission ? (
                       <div className="flex flex-col items-center">
-                        <span className="text-[10px] font-black text-emerald-400 uppercase tracking-wider">LIVE</span>
-                        <div className="flex items-center gap-1 text-sm font-black text-white/70">
-                          <span>{m.userSubmission ? m.userSubmission.myScore : '-'}</span>
+                        <span className="text-[10px] font-black text-emerald-400 uppercase tracking-wider">SUBMITTED</span>
+                        <div className="flex items-center gap-1 text-sm font-black text-white/80">
+                          <span>{m.userSubmission.myScore}</span>
                           <span className="text-white/40">:</span>
-                          <span>{m.userSubmission ? m.userSubmission.opponentScore : '-'}</span>
+                          <span>{m.userSubmission.opponentScore}</span>
                         </div>
                       </div>
                     ) : (
@@ -674,36 +576,36 @@ export default function PlayerMatchesClient({
                   </div>
                 </div>
 
-                {/* Independent Check-In / Match Start Status Bar */}
-                {!isCompleted && (
+                {/* Dual Score Submission Status Bar */}
+                {!isCompleted && hasOpponent && (
                   <div className="grid grid-cols-2 gap-2 pt-1 border-t border-white/10">
-                    {/* Your Start / Arrival */}
+                    {/* Your Score Status */}
                     <div className="p-2 rounded-xl bg-[#0A0A7A] border border-white/10 flex items-center justify-between text-xs">
-                      <span className="text-[11px] text-white/70">Your Status:</span>
-                      {m.userStartedAt ? (
+                      <span className="text-[11px] text-white/70">Your Score:</span>
+                      {m.userSubmission ? (
                         <span className="inline-flex items-center gap-1 font-bold text-emerald-400 text-[11px]">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Started
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Submitted
                         </span>
                       ) : (
-                        <span className="font-bold text-yellow-400 text-[11px]">Not Started</span>
+                        <span className="font-bold text-yellow-400 text-[11px]">Pending</span>
                       )}
                     </div>
 
-                    {/* Opponent Start / Arrival */}
+                    {/* Opponent Score Status */}
                     <div className="p-2 rounded-xl bg-[#0A0A7A] border border-white/10 flex items-center justify-between text-xs">
                       <span className="text-[11px] text-white/70">Opponent:</span>
-                      {m.opponentStartedAt ? (
+                      {m.opponentSubmission ? (
                         <span className="inline-flex items-center gap-1 font-bold text-emerald-400 text-[11px]">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Started
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Submitted
                         </span>
                       ) : (
-                        <span className="font-bold text-white/50 text-[11px]">Awaiting Start</span>
+                        <span className="font-bold text-white/50 text-[11px]">Awaiting Score</span>
                       )}
                     </div>
                   </div>
                 )}
 
-                {/* Action Buttons: START MATCH, SUBMIT SCORE, UPLOAD PROOF, CLAIM WALKOVER, REPORT ISSUE, VIEW BRACKET */}
+                {/* Action Buttons: SUBMIT SCORE, UPLOAD PROOF, REPORT ISSUE, VIEW BRACKET */}
                 <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     {/* Report Match Issue (Pre-match or general issue, no screenshot proof needed) */}
@@ -723,25 +625,7 @@ export default function PlayerMatchesClient({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {/* Prominent START MATCH button (does NOT trigger any livestream) */}
-                    {canStartMatch && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => handleStartMatch(m)}
-                        disabled={isLoadingThis}
-                        className="h-8 text-xs font-black bg-[#00C853] hover:bg-[#00B048] text-[#08088F] rounded-full gap-1.5 shadow-lg uppercase tracking-wider animate-bounce hover:animate-none cursor-pointer"
-                      >
-                        {isLoadingThis ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Play className="w-3.5 h-3.5 fill-current" />
-                        )}
-                        <span>Start Match</span>
-                      </Button>
-                    )}
-
-                    {/* Submit Score Action when match is in progress */}
+                    {/* Submit Score Action */}
                     {canSubmitScore && !m.userSubmission && (
                       <Button
                         type="button"
@@ -764,24 +648,6 @@ export default function PlayerMatchesClient({
                       >
                         <FileImage className="w-3.5 h-3.5" />
                         <span>Upload Proof</span>
-                      </Button>
-                    )}
-
-                    {/* Walkover Claim Button */}
-                    {canRequestWalkover && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => handleRequestWalkover(m)}
-                        disabled={isLoadingThis}
-                        className="h-8 text-xs font-black bg-rose-600 hover:bg-rose-700 text-white rounded-full gap-1 shadow-md uppercase tracking-wider cursor-pointer"
-                      >
-                        {isLoadingThis ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                        )}
-                        <span>Claim No-Show Walkover</span>
                       </Button>
                     )}
 
@@ -871,7 +737,7 @@ export default function PlayerMatchesClient({
         />
       )}
 
-      {/* Submit Match Score Modal (30-Minute Result Submission Window) */}
+      {/* Submit Match Score Modal */}
       {submitScoreMatch && (
         <SubmitMatchScoreModal
           isOpen={Boolean(submitScoreMatch)}

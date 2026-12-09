@@ -258,6 +258,7 @@ export async function generateKnockoutBracket(tournamentId: string): Promise<voi
     // 1. Create Grand Final Match
     const { data: createdFinal, error: fErr } = await (supabase.from('matches') as unknown as UnknownQuery)
       .insert({
+        tournament_id: tournamentId,
         round_id: r3.id,
         match_position: 1,
         status: 'pending',
@@ -282,6 +283,7 @@ export async function generateKnockoutBracket(tournamentId: string): Promise<voi
 
     const sfPayloads = [
       {
+        tournament_id: tournamentId,
         round_id: r2.id,
         match_position: 1,
         next_match_id: finalMatchObj.id,
@@ -294,6 +296,7 @@ export async function generateKnockoutBracket(tournamentId: string): Promise<voi
         notes: '1st Place League Winner Direct Semi-Final Spot',
       },
       {
+        tournament_id: tournamentId,
         round_id: r2.id,
         match_position: 2,
         next_match_id: finalMatchObj.id,
@@ -323,6 +326,7 @@ export async function generateKnockoutBracket(tournamentId: string): Promise<voi
     // Eliminator 2: 4th Place vs 5th Place -> Winner to SF1 (participant_b)
     const elimPayloads = [
       {
+        tournament_id: tournamentId,
         round_id: r1.id,
         match_position: 1,
         next_match_id: sf2.id,
@@ -335,6 +339,7 @@ export async function generateKnockoutBracket(tournamentId: string): Promise<voi
         notes: 'Eliminator 1: 3rd Place vs 6th Place',
       },
       {
+        tournament_id: tournamentId,
         round_id: r1.id,
         match_position: 2,
         next_match_id: sf1.id,
@@ -433,6 +438,7 @@ export async function generateKnockoutBracket(tournamentId: string): Promise<voi
       }
 
       matchPayloads.push({
+        tournament_id: tournamentId,
         round_id: roundObj.id,
         match_position: m,
         next_match_id: nextMatchId,

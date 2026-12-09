@@ -458,6 +458,7 @@ export async function setupTournamentGroups(
   const matchPayloads = allPairings.map(({ groupId, pairing }) => {
     const roundId = roundMap.get(pairing.roundNumber) || Array.from(roundMap.values())[0];
     return {
+      tournament_id: tournamentId,
       round_id: roundId,
       group_id: groupId,
       match_position: pairing.matchPosition,
@@ -883,6 +884,7 @@ export async function saveCustomGroupAssignments(
           );
 
           const newMatchRows = pairings.map((pair) => ({
+            tournament_id: tournamentId,
             group_id: update.groupId,
             participant_a: pair.participantA.id,
             participant_b: pair.participantB.id,

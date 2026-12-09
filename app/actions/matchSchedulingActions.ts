@@ -807,7 +807,7 @@ export async function startPlayerMatchAction(
       success: true,
       data: result,
       message: result.both_started
-        ? 'Both players confirmed! 30-minute match countdown is now ACTIVE.'
+        ? 'Both players confirmed! Match is now LIVE — submit your final score when finished.'
         : 'You confirmed start! Awaiting opponent confirmation.',
     };
   } catch (err: any) {
@@ -990,80 +990,20 @@ export async function submitMatchScreenshotProofAction(data: {
 }
 
 /**
- * NEW WORKFLOW: Check Match Timeout (30-minute Window Enforcement)
+ * Check Match Timeout (Result submission time window limits disabled)
  */
-export async function checkMatchTimeoutAction(matchId: string, tournamentId: string): Promise<ActionResult> {
+export async function checkMatchTimeoutAction(matchId: string, _tournamentId: string): Promise<ActionResult> {
   try {
-    const { user, isAdmin } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return { success: false, error: 'Authentication required' };
     }
 
-    const adminClient = await getAdminOrAuthClient();
-    const { data: match, error: fetchErr } = await (adminClient.from('matches') as any)
-      .select('id, status, actual_start_time, completion_deadline, participant_a, participant_b')
-      .eq('id', matchId)
-      .single();
-
-    if (fetchErr || !match) {
-      return { success: false, error: 'Match not found' };
+    if (!matchId) {
+      return { success: false, error: 'Match ID is required' };
     }
 
-    if (!isAdmin) {
-      const participantIds = [match.participant_a, match.participant_b].filter(Boolean);
-      const { data: ownParticipant } = participantIds.length
-        ? await (adminClient.from('participants') as any)
-            .select('id')
-            .in('id', participantIds)
-            .eq('user_id', user.id)
-            .maybeSingle()
-        : { data: null };
-
-      if (!ownParticipant) {
-        return { success: false, error: 'Unauthorized: Only match participants or administrators may evaluate match timeouts.' };
-      }
-    }
-
-    const now = new Date();
-    const deadline = match.completion_deadline ? new Date(match.completion_deadline) : null;
-
-    if (
-      deadline &&
-      now > deadline &&
-      (match.status === 'in_progress' || match.status === 'awaiting_result' || match.status === 'result_verification')
-    ) {
-      // Transition to result_pending_admin
-      await (adminClient.from('matches') as any)
-        .update({
-          status: 'result_pending_admin',
-          forfeit_reason: '30-minute result submission deadline expired without verified score',
-          updated_at: now.toISOString(),
-        })
-        .eq('id', matchId);
-
-      // Create dispute ticket
-      const writeClient = isServiceRoleConfigured() ? adminClient : await createClient();
-      await (writeClient.from('match_disputes') as any).insert({
-        match_id: matchId,
-        tournament_id: tournamentId,
-        reporter_participant_id: match.participant_a,
-        opponent_participant_id: match.participant_b,
-        reason: 'timeout_no_result',
-        details: 'Match 30-minute result window expired without verified scores from both players',
-        status: 'open',
-      });
-
-      revalidatePath('/dashboard');
-      revalidatePath('/dashboard/matches');
-      revalidatePath(`/admin/tournaments/${tournamentId}/disputes`);
-
-      return {
-        success: true,
-        message: 'Match flagged as RESULT_PENDING_ADMIN due to 30-minute timeout.',
-      };
-    }
-
-    return { success: true, message: 'Match is within valid time window.' };
+    return { success: true, message: 'Match result submission has no time window limit.' };
   } catch (err: any) {
     console.error('checkMatchTimeoutAction error:', err);
     return { success: false, error: err.message };

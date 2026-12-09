@@ -184,7 +184,7 @@ export default function SubmitMatchScoreModal({
               <span>Automatic Verification Rules:</span>
             </div>
             <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-sky-200/80">
-              <li>Both players have up to 30 minutes from match kickoff to submit.</li>
+              <li>Submit your final match score once your game is finished.</li>
               <li>Matching scores are verified immediately and standings update automatically.</li>
               <li>Conflicting scores flag the match as DISPUTED and require screenshot evidence.</li>
             </ul>
