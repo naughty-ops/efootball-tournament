@@ -263,21 +263,25 @@ export function calculateGroupStandings(
     const rowB = map.get(m.participant_b);
     if (!rowA || !rowB) continue;
 
-    rowA.played += 1;
-    rowB.played += 1;
-
     if (m.status === 'walkover') {
       if (m.winner_id === rowA.participant.id) {
+        rowA.played += 1;
+        rowB.played += 1;
         rowA.wins += 1;
         rowA.points += 3;
         rowB.losses += 1;
       } else if (m.winner_id === rowB.participant.id) {
+        rowA.played += 1;
+        rowB.played += 1;
         rowB.wins += 1;
         rowB.points += 3;
         rowA.losses += 1;
       }
+      // Double walkover without winner_id does not increment played/W/D/L
     } else {
       // Normal completed match
+      rowA.played += 1;
+      rowB.played += 1;
       rowA.goalsFor += m.score_a;
       rowA.goalsAgainst += m.score_b;
       rowA.goalDifference = rowA.goalsFor - rowA.goalsAgainst;
@@ -317,17 +321,41 @@ export function calculateGroupStandings(
     // 3. Goals For
     if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
 
-    // 4. Head-to-Head match result if two players tied
-    const h2hMatch = groupMatches.find(
+    // 4. Head-to-Head across all completed matches (supports 1-leg & 2-leg)
+    const h2hMatches = groupMatches.filter(
       (m) =>
         (m.status === 'completed' || m.status === 'walkover') &&
         ((m.participant_a === a.participant.id && m.participant_b === b.participant.id) ||
           (m.participant_a === b.participant.id && m.participant_b === a.participant.id))
     );
 
-    if (h2hMatch && h2hMatch.winner_id) {
-      if (h2hMatch.winner_id === a.participant.id) return -1;
-      if (h2hMatch.winner_id === b.participant.id) return 1;
+    if (h2hMatches.length > 0) {
+      let h2hPtsA = 0;
+      let h2hPtsB = 0;
+      let h2hGdA = 0;
+      let h2hGdB = 0;
+
+      for (const m of h2hMatches) {
+        if (m.status === 'walkover') {
+          if (m.winner_id === a.participant.id) h2hPtsA += 3;
+          else if (m.winner_id === b.participant.id) h2hPtsB += 3;
+          continue;
+        }
+        const aIsHome = m.participant_a === a.participant.id;
+        const gA = aIsHome ? m.score_a : m.score_b;
+        const gB = aIsHome ? m.score_b : m.score_a;
+        h2hGdA += gA - gB;
+        h2hGdB += gB - gA;
+        if (gA > gB) h2hPtsA += 3;
+        else if (gB > gA) h2hPtsB += 3;
+        else {
+          h2hPtsA += 1;
+          h2hPtsB += 1;
+        }
+      }
+
+      if (h2hPtsB !== h2hPtsA) return h2hPtsB - h2hPtsA;
+      if (h2hGdB !== h2hGdA) return h2hGdB - h2hGdA;
     }
 
     // 5. Alphabetical username

@@ -245,50 +245,78 @@ export async function getAuthorizedPrivateTournamentData(
   const roundsPerPair = rawTournament.rounds_per_pair || 1;
 
   if (rawGroups.length === 0) {
-    // Pure league / single-table format
-    const leagueRoundIds = new Set(
-      allRounds.filter((r) => isLeagueRoundName(r.name)).map((r) => r.id)
+    const leagueRounds = allRounds.filter((r) => isLeagueRoundName(r.name));
+    const roundOrderMap = new Map<string, number>(
+      leagueRounds.map((r, idx) => [r.id, r.round_number ?? idx + 1])
     );
-    const leagueMatches = fullMatches.filter((m) => m.round_id && leagueRoundIds.has(m.round_id));
+    const leagueRoundIds = new Set(leagueRounds.map((r) => r.id));
 
-    const completedMatchesCount = leagueMatches.filter(
-      (m) => m.status === 'completed' || m.status === 'walkover'
-    ).length;
-    const isGroupStageComplete = leagueMatches.length > 0 && completedMatchesCount === leagueMatches.length;
+    if (
+      rawTournament.format === 'knockout' ||
+      (leagueRoundIds.size === 0 && rawTournament.format !== 'league')
+    ) {
+      groupStage = {
+        tournament: rawTournament,
+        participants,
+        groups: [],
+        totalGroupMatches: 0,
+        completedGroupMatches: 0,
+        isGroupStageComplete: false,
+        isFinalized: Boolean(rawTournament.is_group_stage_finalized),
+        qualifiersPerGroup,
+        roundsPerPair,
+        qualifiedParticipants: [],
+      };
+    } else {
+      // Pure league / single-table format sorted chronologically by matchday round_number
+      const leagueMatches = fullMatches
+        .filter((m) => m.round_id && leagueRoundIds.has(m.round_id))
+        .sort((a, b) => {
+          const ra = a.round_id ? roundOrderMap.get(a.round_id) ?? 999 : 999;
+          const rb = b.round_id ? roundOrderMap.get(b.round_id) ?? 999 : 999;
+          if (ra !== rb) return ra - rb;
+          return (a.match_position ?? 0) - (b.match_position ?? 0);
+        });
 
-    const syntheticGroup: Group = {
-      id: 'synthetic-league-group',
-      tournament_id: tournamentId,
-      name: 'League Points Table',
-      created_at: new Date().toISOString(),
-    };
+      const completedMatchesCount = leagueMatches.filter(
+        (m) => m.status === 'completed' || m.status === 'walkover'
+      ).length;
+      const isGroupStageComplete = leagueMatches.length > 0 && completedMatchesCount === leagueMatches.length;
 
-    const rawStandings = calculateGroupStandings(leagueMatches, participants, qualifiersPerGroup);
-    const overridesMap = parseStandingOverrides(rawTournament.rules_text);
-    const standings = applyStandingOverrides(rawStandings, overridesMap, qualifiersPerGroup);
+      const syntheticGroup: Group = {
+        id: 'synthetic-league-group',
+        tournament_id: tournamentId,
+        name: 'League Points Table',
+        created_at: new Date().toISOString(),
+      };
 
-    groupStage = {
-      tournament: rawTournament,
-      participants,
-      groups: participants.length > 0 ? [
-        {
-          group: syntheticGroup,
-          participants,
-          matches: leagueMatches,
-          standings,
-          totalMatchesCount: leagueMatches.length,
-          completedMatchesCount,
-          isComplete: isGroupStageComplete,
-        },
-      ] : [],
-      totalGroupMatches: leagueMatches.length,
-      completedGroupMatches: completedMatchesCount,
-      isGroupStageComplete,
-      isFinalized: Boolean(rawTournament.is_group_stage_finalized),
-      qualifiersPerGroup,
-      roundsPerPair,
-      qualifiedParticipants: [],
-    };
+      const rawStandings = calculateGroupStandings(leagueMatches, participants, qualifiersPerGroup);
+      const overridesMap = parseStandingOverrides(rawTournament.rules_text);
+      const standings = applyStandingOverrides(rawStandings, overridesMap, qualifiersPerGroup);
+
+      groupStage = {
+        tournament: rawTournament,
+        participants,
+        groups: participants.length > 0 ? [
+          {
+            group: syntheticGroup,
+            participants,
+            matches: leagueMatches,
+            standings,
+            totalMatchesCount: leagueMatches.length,
+            completedMatchesCount,
+            isComplete: isGroupStageComplete,
+          },
+        ] : [],
+        totalGroupMatches: leagueMatches.length,
+        completedGroupMatches: completedMatchesCount,
+        isGroupStageComplete,
+        isFinalized: Boolean(rawTournament.is_group_stage_finalized),
+        qualifiersPerGroup,
+        roundsPerPair,
+        qualifiedParticipants: [],
+      };
+    }
   } else {
     // Multi-group format: fetch group_participants for mapping
     const groupIds = rawGroups.map((g) => g.id);

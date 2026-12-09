@@ -167,6 +167,7 @@ export default function PublicMatchesTab({ rounds, groupStage }: PublicMatchesTa
   }
 
   const isSingleLeague = groupStage?.groups.length === 1;
+  const isTournamentCompleted = groupStage?.tournament.status === 'completed';
 
   // Build Matchday / Round Sections
   interface MatchdaySection {
@@ -237,61 +238,125 @@ export default function PublicMatchesTab({ rounds, groupStage }: PublicMatchesTa
 
   return (
     <div className="space-y-6">
-      {/* Live Standings Table inline with matches */}
+      {/* Live Standings Table(s) inline with matches */}
       {groupStage && groupStage.groups.length > 0 && (
-        <div className="rounded-[28px] border border-white/20 bg-[#1818D4] overflow-hidden shadow-xl space-y-3 p-5 text-white">
-          <div className="flex items-center justify-between border-b border-white/20 pb-3">
-            <h3 className="text-sm font-black font-display uppercase tracking-wider text-white flex items-center gap-2">
-              <Trophy className="h-4 w-4 text-[#FFFF00]" />
-              <span>{isSingleLeague ? 'Live League Standings' : 'Group Standings'}</span>
-            </h3>
-            <span className="text-[10px] text-[#FFFF00] font-black uppercase tracking-wider bg-[#0A0A7A] px-2.5 py-1 rounded-full">
-              Top {groupStage.qualifiersPerGroup} Qualify
-            </span>
-          </div>
-          <div className="w-full overflow-x-auto no-scrollbar pt-1">
-            <table className="w-full min-w-[480px] text-xs">
-              <thead>
-                <tr className="border-b border-white/20 bg-[#0A0A7A]">
-                  <th className="text-left py-2.5 px-3 font-black uppercase tracking-wider text-white">Player</th>
-                  <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">P</th>
-                  <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-emerald-400">W</th>
-                  <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#FFFF00]">D</th>
-                  <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#FF168B]">L</th>
-                  <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">GF</th>
-                  <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">GA</th>
-                  <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">GD</th>
-                  <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#FFFF00]">PTS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(groupStage.groups[0]?.standings || []).map((row, idx) => {
-                  const isTopQual = idx < groupStage.qualifiersPerGroup;
-                  return (
-                    <tr key={row.participant.id} className={cn('border-b border-white/10 last:border-0 hover:bg-white/5 transition-colors', isTopQual ? 'bg-[#3434FF]/30 font-semibold' : '')}>
-                      <td className="py-2.5 px-3 flex items-center gap-2">
-                        <span className={cn('flex h-5 w-5 items-center justify-center rounded text-[10px] font-black', isTopQual ? 'bg-[#FFFF00] text-[#08088F]' : 'bg-[#0A0A7A] text-[#D9DCFF]')}>
-                          {idx + 1}
-                        </span>
-                        <span className="font-bold text-white truncate max-w-[120px]">{row.participant.real_name || row.participant.username}</span>
-                        {idx === 0 && <span className="text-[10px]">🏆</span>}
-                      </td>
-                      <td className="py-2.5 px-2 text-center text-[#D9DCFF]">{row.played}</td>
-                      <td className="py-2.5 px-2 text-center text-emerald-400 font-bold">{row.wins}</td>
-                      <td className="py-2.5 px-2 text-center text-[#FFFF00] font-bold">{row.draws}</td>
-                      <td className="py-2.5 px-2 text-center text-[#FF168B] font-bold">{row.losses}</td>
-                      <td className="py-2.5 px-2 text-center text-[#D9DCFF]">{row.goalsFor}</td>
-                      <td className="py-2.5 px-2 text-center text-[#D9DCFF]">{row.goalsAgainst}</td>
-                      <td className={cn('py-2.5 px-2 text-center font-black', row.goalDifference >= 0 ? 'text-emerald-400' : 'text-[#FF168B]')}>
-                        {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
-                      </td>
-                      <td className="py-2.5 px-2 text-center font-black text-sm text-[#FFFF00]">{row.points}</td>
+        <div className="space-y-4">
+          {groupStage.groups.map((grp) => (
+            <div key={grp.group.id} className="rounded-[28px] border border-white/20 bg-[#1818D4] overflow-hidden shadow-xl space-y-3 p-4 sm:p-5 text-white">
+              <div className="flex items-center justify-between gap-2 flex-wrap border-b border-white/20 pb-3">
+                <h3 className="text-sm font-black font-display uppercase tracking-wider text-white flex items-center gap-2">
+                  <Trophy className="h-4 w-4 text-[#FFFF00] shrink-0" />
+                  <span>
+                    {isSingleLeague
+                      ? isTournamentCompleted
+                        ? 'Final League Standings'
+                        : 'Live League Standings'
+                      : `${grp.group.name} Standings`}
+                  </span>
+                </h3>
+                <span className="text-[10px] text-[#FFFF00] font-black uppercase tracking-wider bg-[#0A0A7A] px-2.5 py-1 rounded-full shrink-0">
+                  {isTournamentCompleted ? '🏆 Final Table' : `Top ${groupStage.qualifiersPerGroup} Qualify`}
+                </span>
+              </div>
+              <div className="w-full overflow-x-auto no-scrollbar pt-1">
+                <table className="w-full min-w-[540px] text-xs">
+                  <thead>
+                    <tr className="border-b border-white/20 bg-[#0A0A7A]">
+                      <th className="text-left py-2.5 px-3 font-black uppercase tracking-wider text-white">Player</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">P</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-emerald-400">W</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#FFFF00]">D</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#FF168B]">L</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">GF</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">GA</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">GD</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#FFFF00]">PTS</th>
+                      <th className="py-2.5 px-2 font-black uppercase tracking-wider text-center text-[#D9DCFF]/80">Form</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {grp.standings.map((row, idx) => {
+                      const isTopQual = idx < groupStage.qualifiersPerGroup;
+                      const isCutoffBorder =
+                        idx === groupStage.qualifiersPerGroup - 1 && idx < grp.standings.length - 1;
+                      return (
+                        <React.Fragment key={row.participant.id}>
+                          <tr
+                            className={cn(
+                              'border-b border-white/10 last:border-0 hover:bg-white/5 transition-colors',
+                              isTopQual ? 'bg-[#3434FF]/30 font-semibold' : ''
+                            )}
+                          >
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={cn(
+                                    'flex h-5 w-5 shrink-0 items-center justify-center rounded text-[10px] font-black',
+                                    isTopQual ? 'bg-[#FFFF00] text-[#08088F]' : 'bg-[#0A0A7A] text-[#D9DCFF]'
+                                  )}
+                                >
+                                  {idx + 1}
+                                </span>
+                                <span className="font-bold text-white truncate max-w-[140px]">
+                                  {row.participant.real_name || row.participant.username}
+                                </span>
+                                {idx === 0 && <span className="text-[10px] shrink-0">🏆</span>}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-2 text-center text-[#D9DCFF]">{row.played}</td>
+                            <td className="py-2.5 px-2 text-center text-emerald-400 font-bold">{row.wins}</td>
+                            <td className="py-2.5 px-2 text-center text-[#FFFF00] font-bold">{row.draws}</td>
+                            <td className="py-2.5 px-2 text-center text-[#FF168B] font-bold">{row.losses}</td>
+                            <td className="py-2.5 px-2 text-center text-[#D9DCFF]">{row.goalsFor}</td>
+                            <td className="py-2.5 px-2 text-center text-[#D9DCFF]">{row.goalsAgainst}</td>
+                            <td
+                              className={cn(
+                                'py-2.5 px-2 text-center font-black',
+                                row.goalDifference >= 0 ? 'text-emerald-400' : 'text-[#FF168B]'
+                              )}
+                            >
+                              {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
+                            </td>
+                            <td className="py-2.5 px-2 text-center font-black text-sm text-[#FFFF00]">{row.points}</td>
+                            <td className="py-2.5 px-2 text-center">
+                              <div className="flex items-center justify-center gap-1">
+                                {row.form && row.form.length > 0 ? (
+                                  row.form.map((res, fIdx) => (
+                                    <span
+                                      key={fIdx}
+                                      className={cn(
+                                        'h-4 w-4 rounded text-[9px] font-black flex items-center justify-center text-white',
+                                        res === 'W' ? 'bg-emerald-500' : res === 'D' ? 'bg-amber-500' : 'bg-[#FF168B]'
+                                      )}
+                                      title={res === 'W' ? 'Win' : res === 'D' ? 'Draw' : 'Loss'}
+                                    >
+                                      {res}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-[10px] text-[#D9DCFF]/50 font-mono">-</span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                          {isCutoffBorder && (
+                            <tr className="bg-[#FFFF00]/10 border-y border-dashed border-[#FFFF00]/40">
+                              <td
+                                colSpan={10}
+                                className="py-1 px-3 text-[9px] font-black text-[#FFFF00] text-center uppercase tracking-widest"
+                              >
+                                --- Qualification Cutoff (Top {groupStage.qualifiersPerGroup}) ---
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

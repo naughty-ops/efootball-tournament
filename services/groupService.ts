@@ -178,13 +178,49 @@ export async function getTournamentGroups(tournamentId: string, customClient?: a
   const roundsPerPair = tournament.rounds_per_pair || 1;
 
   if (groups.length === 0) {
+    // Knockout tournaments do not have league or group standings tables
+    if (tournament.format === 'knockout') {
+      return {
+        tournament,
+        participants,
+        groups: [],
+        totalGroupMatches: 0,
+        completedGroupMatches: 0,
+        isGroupStageComplete: false,
+        isFinalized: Boolean(tournament.is_group_stage_finalized),
+        qualifiersPerGroup,
+        roundsPerPair,
+        qualifiedParticipants: [],
+      };
+    }
+
     // Fetch all rounds & matches for pure league / single-table format
     const rRes = await (supabase.from('rounds') as unknown as UnknownQuery)
-      .select('id, name')
-      .eq('tournament_id', tournamentId);
-    const roundIds = ((rRes.data || []) as { id: string; name: string }[])
-      .filter((r) => isLeagueRoundName(r.name))
-      .map((r) => r.id);
+      .select('id, name, round_number')
+      .eq('tournament_id', tournamentId)
+      .order('round_number', { ascending: true });
+    const leagueRounds = ((rRes.data || []) as { id: string; name: string; round_number: number }[])
+      .filter((r) => isLeagueRoundName(r.name));
+    const roundOrderMap = new Map<string, number>(
+      leagueRounds.map((r, idx) => [r.id, r.round_number ?? idx + 1])
+    );
+    const roundIds = leagueRounds.map((r) => r.id);
+
+    // Do not synthesize a league table for group_knockout before groups or league rounds exist
+    if (roundIds.length === 0 && tournament.format !== 'league') {
+      return {
+        tournament,
+        participants,
+        groups: [],
+        totalGroupMatches: 0,
+        completedGroupMatches: 0,
+        isGroupStageComplete: false,
+        isFinalized: Boolean(tournament.is_group_stage_finalized),
+        qualifiersPerGroup,
+        roundsPerPair,
+        qualifiedParticipants: [],
+      };
+    }
 
     let allLeagueMatches: Match[] = [];
     if (roundIds.length > 0) {
@@ -192,7 +228,12 @@ export async function getTournamentGroups(tournamentId: string, customClient?: a
         .select('*')
         .in('round_id', roundIds)
         .order('match_position', { ascending: true });
-      allLeagueMatches = (mRes.data || []) as Match[];
+      allLeagueMatches = ((mRes.data || []) as Match[]).sort((a, b) => {
+        const ra = a.round_id ? roundOrderMap.get(a.round_id) ?? 999 : 999;
+        const rb = b.round_id ? roundOrderMap.get(b.round_id) ?? 999 : 999;
+        if (ra !== rb) return ra - rb;
+        return (a.match_position ?? 0) - (b.match_position ?? 0);
+      });
     }
 
     const fullMatchesList: FullMatchData[] = allLeagueMatches.map((m) => ({

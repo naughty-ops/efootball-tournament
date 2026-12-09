@@ -231,14 +231,15 @@ export default function PublicTournamentClientView({
     } else if (tab === 'matches' && !loadedTabsRef.current.has('matches')) {
       setLoadingTabData(true);
       try {
+        const shouldLoadGroups = !loadedTabsRef.current.has('groups');
         const [mRes, gRes] = await Promise.all([
           getPublicMatches(tournamentId).catch(() => []),
-          !loadedTabsRef.current.has('groups')
+          shouldLoadGroups
             ? getPublicGroupStage(tournamentId).catch(() => null)
-            : Promise.resolve(groupStage),
+            : Promise.resolve(null),
         ]);
         setRounds(mRes);
-        if (gRes) {
+        if (shouldLoadGroups && gRes) {
           setGroupStage(gRes);
           loadedTabsRef.current.add('groups');
         }
@@ -256,7 +257,7 @@ export default function PublicTournamentClientView({
         setLoadingTabData(false);
       }
     }
-  }, [tournamentId, isLocked, tournament?.is_private, fetchAuthorizedData, groupStage]);
+  }, [tournamentId, isLocked, tournament?.is_private, fetchAuthorizedData]);
 
   const handleTabChange = (newTab: TabKey) => {
     setActiveTab(newTab);
@@ -288,7 +289,7 @@ export default function PublicTournamentClientView({
         }).catch(() => {}),
       ];
 
-      if (loadedTabsRef.current.has('groups')) {
+      if (loadedTabsRef.current.has('groups') || loadedTabsRef.current.has('matches')) {
         promises.push(getPublicGroupStage(tournamentId).then(setGroupStage).catch(() => {}));
       }
       if (loadedTabsRef.current.has('matches')) {
@@ -302,7 +303,7 @@ export default function PublicTournamentClientView({
     } catch (err) {
       console.error('Error refreshing tournament:', err);
     }
-  }, [tournamentId, isLocked, tournament?.is_private, fetchAuthorizedData, groupStage]);
+  }, [tournamentId, isLocked, tournament?.is_private, fetchAuthorizedData]);
 
   // Intelligent realtime handler: patch local match scores immediately without database hammer
   const handleRealtimeUpdate = useCallback(
@@ -477,7 +478,8 @@ export default function PublicTournamentClientView({
   const champion = tournament.championUser;
   const runnerUp = tournament.runnerUpUser;
 
-  const showGroups = tournament.format !== 'knockout' || (groupStage?.groups?.length || 0) > 0;
+  const showGroups =
+    tournament.format !== 'knockout' || (groupStage?.groups?.length || 0) > 0;
   const showBracket =
     tournament.format === 'knockout' ||
     tournament.format === 'group_knockout' ||
