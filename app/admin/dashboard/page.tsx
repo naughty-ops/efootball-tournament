@@ -13,13 +13,9 @@ import { createClient } from '@/lib/supabase/server';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { AdminVerificationQueue } from '@/components/admin/AdminVerificationQueue';
 import AdminSignOutButton from '@/components/admin/AdminSignOutButton';
 import { requireAdmin, hasRequiredAdminRole } from '@/lib/auth/server';
-import {
-  getAdminVerificationQueueAction,
-  getVerificationDashboardStatsAction,
-} from '@/app/actions/verificationActions';
+import { getVerificationDashboardStatsAction } from '@/app/actions/verificationActions';
 import {
   getAdminAliveMembersDirectory,
   getAliveMembersCounts,
@@ -33,12 +29,11 @@ export default async function AdminDashboardPage() {
   const admin = await requireAdmin('streamer');
   const supabase = await createClient();
 
-  // Fetch platform-wide statistics, initial verification queue, and dashboard stats concurrently in parallel
-  const [tRes, pRes, mRes, queueRes, vStatsRes, aliveMembersRes, aliveCountsRes] = await Promise.all([
+  // Fetch platform-wide statistics, verification summary, and online members concurrently
+  const [tRes, pRes, mRes, vStatsRes, aliveMembersRes, aliveCountsRes] = await Promise.all([
     supabase.from('tournaments').select('*', { count: 'exact', head: true }),
     supabase.from('participants').select('*', { count: 'exact', head: true }),
     supabase.from('matches').select('*', { count: 'exact', head: true }),
-    getAdminVerificationQueueAction({ tab: 'pending', sortBy: 'created_at_desc', page: 1, pageSize: 15 }).catch(() => null),
     getVerificationDashboardStatsAction().catch(() => null),
     getAdminAliveMembersDirectory(supabase).catch(() => ({ success: false, members: [] })),
     getAliveMembersCounts(supabase).catch(() => ({
@@ -53,9 +48,6 @@ export default async function AdminDashboardPage() {
     matches: mRes.count ?? 0,
   };
 
-  const initialQueueItems = queueRes?.success && queueRes.data ? queueRes.data.items : [];
-  const initialQueueTotal = queueRes?.success && queueRes.data ? queueRes.data.total : 0;
-  const initialQueueTotalPages = queueRes?.success && queueRes.data ? queueRes.data.totalPages : 1;
   const initialVerificationStats = vStatsRes?.success && vStatsRes.data ? vStatsRes.data : undefined;
   const initialAliveMembers = aliveMembersRes?.success && aliveMembersRes.members ? aliveMembersRes.members : [];
   const initialAliveCounts = aliveCountsRes?.success && aliveCountsRes.counts ? aliveCountsRes.counts : undefined;
@@ -150,13 +142,38 @@ export default async function AdminDashboardPage() {
         initialCounts={initialAliveCounts}
       />
 
-      {/* Verification Queue Desk with Server-Side Hydration */}
-      <AdminVerificationQueue
-        initialItems={initialQueueItems}
-        initialStats={initialVerificationStats}
-        initialTotalPages={initialQueueTotalPages}
-        initialTotalCount={initialQueueTotal}
-      />
+      {/* Member Verification Desk Shortcut (Dedicated Tab: /admin/verification) */}
+      {hasRequiredAdminRole(admin.role, 'moderator') && (
+        <Card className="bg-[#1818D4] border border-white/20 rounded-[28px] shadow-xl text-white">
+          <CardContent className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-[#FFFF00]" />
+                <h2 className="text-lg font-black uppercase tracking-wider font-display text-white">
+                  Member Verification Desk
+                </h2>
+                {initialVerificationStats && initialVerificationStats.pendingVerification > 0 && (
+                  <Badge className="bg-[#FFFF00] text-[#08088F] font-black text-[10px] uppercase">
+                    {initialVerificationStats.pendingVerification} Pending
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-white/70">
+                WhatsApp &amp; eFootball ID verification now lives in its own dedicated sidebar tab for faster review.
+                {initialVerificationStats
+                  ? ` Total members: ${initialVerificationStats.totalMembers} • Verified: ${initialVerificationStats.verifiedMembers}`
+                  : ''}
+              </p>
+            </div>
+            <Button
+              asChild
+              className="bg-[#FFFF00] hover:bg-[#E6E600] text-[#08088F] font-black text-xs uppercase rounded-full h-10 px-5 shrink-0 cursor-pointer"
+            >
+              <Link href="/admin/verification">Open Verification Desk</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Account Verification Card */}
       <Card className="bg-[#1818D4] border border-white/20 rounded-[32px] shadow-xl text-white">

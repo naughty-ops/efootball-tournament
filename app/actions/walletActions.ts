@@ -20,6 +20,7 @@ import {
 import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
 import { uploadPaymentProof } from '@/lib/cloudinary/payment-proof';
 import { validateRedemptionAmountInr } from '@/lib/wallet/redemption';
+import { checkUserCapabilityAllowed } from '@/services/userRestrictionService';
 import { PaymentMethodType, PayoutStatus, WalletPaymentSettings, WalletDepositRecord } from '@/types/wallet';
 
 export interface ActionResult<T = any> {
@@ -142,6 +143,11 @@ export async function requestRedeemAmountAction(params: {
       return { success: false, error: 'Authentication required. Please sign in.' };
     }
 
+    const cap = await checkUserCapabilityAllowed(user.id, 'withdrawal', { isPaidOperation: true });
+    if (!cap.allowed) {
+      return { success: false, error: cap.reason || 'Withdrawals are currently disabled for your account.' };
+    }
+
     const amountCheck = validateRedemptionAmountInr(params.amountInr);
     if (!amountCheck.valid) {
       return { success: false, error: amountCheck.error };
@@ -190,6 +196,11 @@ export async function requestPayoutAction(params?: {
     const { user } = await getAuthenticatedUser();
     if (!user) {
       return { success: false, error: 'Authentication required. Please sign in.' };
+    }
+
+    const cap = await checkUserCapabilityAllowed(user.id, 'withdrawal', { isPaidOperation: true });
+    if (!cap.allowed) {
+      return { success: false, error: cap.reason || 'Payout requests are currently disabled for your account.' };
     }
 
     let normalizedParams = params;
@@ -318,6 +329,11 @@ export async function submitWalletDepositAction(formData: FormData): Promise<Act
     const { user } = await getAuthenticatedUser();
     if (!user) {
       return { success: false, code: 'AUTH_REQUIRED', error: 'Authentication required. Please sign in.' };
+    }
+
+    const depCap = await checkUserCapabilityAllowed(user.id, 'deposit', { isPaidOperation: true });
+    if (!depCap.allowed) {
+      return { success: false, code: depCap.code, error: depCap.reason || 'Deposits are currently suspended or disabled.' };
     }
 
     const amountInrStr = formData.get('amountInr') as string;

@@ -207,6 +207,45 @@ export async function updateSession(request: NextRequest) {
       url.search = '';
       return applySecurityHeaders(NextResponse.redirect(url));
     }
+
+    // Enforce account_status and login_disabled restrictions cleanly without modifying auth.users
+    try {
+      let pTimeoutId: NodeJS.Timeout | null = null;
+      const pTimeoutPromise = new Promise<any>((resolve) => {
+        pTimeoutId = setTimeout(() => resolve({ data: null }), 2500);
+      });
+      const profQuery = (supabase.from('profiles') as any)
+        .select('account_status, login_disabled, restriction_expires_at')
+        .eq('id', user.id)
+        .maybeSingle();
+      const profRes = await Promise.race([profQuery, pTimeoutPromise]);
+      let profRec = profRes?.data;
+      if (profRes?.error) {
+        const fbRes = await (supabase.from('profiles') as any)
+          .select('account_status')
+          .eq('id', user.id)
+          .maybeSingle();
+        profRec = fbRes?.data;
+      }
+      if (pTimeoutId) clearTimeout(pTimeoutId);
+
+      if (profRec) {
+        const expired =
+          Boolean(profRec.restriction_expires_at) &&
+          new Date(profRec.restriction_expires_at).getTime() <= Date.now();
+        const isSuspended =
+          profRec.account_status === 'disabled' ||
+          (!expired && (profRec.account_status === 'suspended' || profRec.login_disabled === true));
+        if (isSuspended) {
+          const url = request.nextUrl.clone();
+          url.pathname = '/auth/login';
+          url.search = '?error=account_restricted';
+          return applySecurityHeaders(NextResponse.redirect(url));
+        }
+      }
+    } catch {
+      // Fall back to dashboard layout check if profile columns aren't migrated yet
+    }
   }
 
   // 4. Guard /login and /auth/login routes when user is already authenticated:

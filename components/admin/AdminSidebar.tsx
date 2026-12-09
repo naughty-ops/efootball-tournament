@@ -20,6 +20,9 @@ import {
   Landmark,
   Wallet,
   Flame,
+  BarChart3,
+  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
@@ -44,9 +47,12 @@ const navSections: NavSection[] = [
       { label: 'Tickets', href: '/admin/tickets', icon: Ticket },
       { label: 'Tournaments', href: '/admin/tournaments', icon: Trophy },
       { label: 'Participants', href: '/admin/participants', icon: Users },
+      { label: 'Member Verification', href: '/admin/verification', icon: ShieldCheck },
       { label: 'Brackets', href: '/admin/brackets', icon: GitBranch },
       { label: 'Matches', href: '/admin/matches', icon: Swords },
       { label: '1 VS 1 Arena', href: '/admin/one-vs-one', icon: Flame },
+      { label: 'Financial Control', href: '/admin/finance', icon: BarChart3 },
+      { label: 'Player Control', href: '/admin/users', icon: ShieldAlert },
       { label: 'Prize Payouts', href: '/admin/payouts', icon: Landmark },
       { label: 'Wallet & Deposits', href: '/admin/wallet', icon: Wallet },
     ],
@@ -89,18 +95,29 @@ export default function AdminSidebar({
 
   const filteredNavSections = navSections
     .map((section) => {
-      if (!adminRole || adminRole === 'super_admin' || adminRole === 'admin') {
+      if (!adminRole || adminRole === 'super_admin') {
         return section;
       }
 
+      if (adminRole === 'admin') {
+        const filteredItems = section.items.filter((item) => item.href !== '/admin/finance');
+        return { ...section, items: filteredItems };
+      }
+
       if (adminRole === 'finance_admin') {
-        const allowedHrefs = ['/admin/dashboard', '/admin/payouts', '/admin/wallet'];
+        const allowedHrefs = ['/admin/dashboard', '/admin/finance', '/admin/users', '/admin/payouts', '/admin/wallet'];
         const filteredItems = section.items.filter((item) => allowedHrefs.includes(item.href));
         return { ...section, items: filteredItems };
       }
 
       if (adminRole === 'support_admin') {
-        const allowedHrefs = ['/admin/dashboard', '/admin/tickets'];
+        const allowedHrefs = ['/admin/dashboard', '/admin/tickets', '/admin/verification', '/admin/users'];
+        const filteredItems = section.items.filter((item) => allowedHrefs.includes(item.href));
+        return { ...section, items: filteredItems };
+      }
+
+      if (adminRole === 'moderator') {
+        const allowedHrefs = ['/admin/dashboard', '/admin/tickets', '/admin/verification', '/admin/users', '/admin/matches'];
         const filteredItems = section.items.filter((item) => allowedHrefs.includes(item.href));
         return { ...section, items: filteredItems };
       }

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
 import { requireAdmin, getAuthenticatedUser } from '@/lib/auth/server';
+import { checkUserCapabilityAllowed } from '@/services/userRestrictionService';
 import { resolveDisputeAction } from '@/app/actions/matchSchedulingActions';
 import { uploadImage } from '@/services/mediaService';
 import type { TicketPriority, TicketStatus, TicketSource } from '@/types/tickets';
@@ -325,6 +326,10 @@ export async function sendTicketMessageAction(params: {
 
     // Strict Player Authorization: verify player owns the ticket or is a match participant
     if (!isAdmin) {
+      const chatCap = await checkUserCapabilityAllowed(authUser.id, 'chat');
+      if (!chatCap.allowed) {
+        return { success: false, error: chatCap.reason || 'Messaging is currently disabled on your account.' };
+      }
       if (params.source === 'dispute') {
         const { data: dispute } = await (adminClient.from('match_disputes') as any)
           .select('reporter_participant_id, opponent_participant_id')

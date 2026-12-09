@@ -10,6 +10,7 @@ import {
   getUserOneVsOneMatchHistory,
 } from '@/services/oneVsOneService';
 import type { OneVsOneMatchDetail, AvailableWaitingMatch } from '@/types/oneVsOne';
+import { checkUserCapabilityAllowed } from '@/services/userRestrictionService';
 
 export interface ActionResult<T = any> {
   success: boolean;
@@ -68,6 +69,15 @@ export async function joinOrCreateMatchAction(cardId: string): Promise<
     }
 
     const supabase = await createClient();
+    const { data: cardRow } = await (supabase.from('one_vs_one_cards') as any)
+      .select('entry_amount')
+      .eq('id', cardId)
+      .maybeSingle();
+    const isPaidCard = Number(cardRow?.entry_amount || 0) > 0;
+    const cap = await checkUserCapabilityAllowed(user.id, 'one_vs_one', { isPaidOperation: isPaidCard });
+    if (!cap.allowed) {
+      return { success: false, error: cap.reason || '1v1 matchmaking is currently restricted.' };
+    }
 
     // Ensure any expired waiting queue held by this user is cleaned up & refunded before matchmaking
     await getUserActiveOneVsOneMatch(supabase, user.id);
@@ -887,6 +897,17 @@ export async function joinWaitingMatchByCodeAction(matchCode: string): Promise<
 
     const cleanCode = matchCode.trim().toUpperCase();
     const adminClient = await getAdminOrAuthClient();
+
+    const { data: matchCheck } = await (adminClient.from('one_vs_one_matches') as any)
+      .select('match_mode')
+      .ilike('match_code', cleanCode)
+      .maybeSingle();
+    const cap = await checkUserCapabilityAllowed(user.id, 'one_vs_one', {
+      isPaidOperation: matchCheck?.match_mode === 'real',
+    });
+    if (!cap.allowed) {
+      return { success: false, error: cap.reason || '1v1 matchmaking is currently restricted.' };
+    }
 
     // Ensure any expired waiting queue held by this user is cleaned up & refunded before joining
     await getUserActiveOneVsOneMatch(adminClient, user.id);

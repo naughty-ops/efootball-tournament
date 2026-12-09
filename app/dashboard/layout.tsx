@@ -32,6 +32,19 @@ export default async function PlayerDashboardLayout({
 
   const profile = await getPlayerProfile(supabase, user.id, user).catch(() => null);
 
+  if (profile) {
+    const pAny = profile as Record<string, any>;
+    const expired =
+      Boolean(pAny.restriction_expires_at) &&
+      new Date(pAny.restriction_expires_at).getTime() <= Date.now();
+    const loginBlocked =
+      pAny.account_status === 'disabled' ||
+      (!expired && (pAny.account_status === 'suspended' || Boolean(pAny.login_disabled)));
+    if (loginBlocked) {
+      redirect('/auth/login?error=account_restricted');
+    }
+  }
+
   const fullName = profile?.display_name || user.user_metadata?.full_name || 'Player';
   const email = user.email || '';
   const efootballId = profile?.efootball_id || user.user_metadata?.efootball_id;

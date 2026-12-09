@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { profileUpdateSchema, type ProfileUpdateInput } from '@/lib/validations';
 import { selfRegisterTournament } from '@/services/playerDashboardService';
+import { checkUserCapabilityAllowed } from '@/services/userRestrictionService';
 
 export type ActionResponse = {
   success: boolean;
@@ -27,6 +28,16 @@ export async function registerForTournamentAction(
         success: false,
         message: 'You must be signed in to register for tournaments.',
       };
+    }
+
+    const { data: tourneyInfo } = await (supabase.from('tournaments') as any)
+      .select('is_paid, entry_fee_paise')
+      .eq('id', tournamentId)
+      .maybeSingle();
+    const isPaidTourney = Boolean(tourneyInfo?.is_paid && Number(tourneyInfo?.entry_fee_paise || 0) > 0);
+    const cap = await checkUserCapabilityAllowed(user.id, 'tournament', { isPaidOperation: isPaidTourney });
+    if (!cap.allowed) {
+      return { success: false, message: cap.reason || 'Tournament registration is currently restricted.' };
     }
 
     const rulesAccepted = typeof options === 'boolean' ? options : (options?.rulesAccepted ?? true);

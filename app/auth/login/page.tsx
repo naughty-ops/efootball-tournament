@@ -42,6 +42,8 @@ function PlayerLoginForm() {
       ? 'Your password recovery link has expired or has already been used. Please request a new link.'
       : errorParam === 'invalid_callback'
       ? 'Authentication session could not be established. Please try signing in again.'
+      : errorParam === 'account_restricted'
+      ? 'Your account login is currently suspended or restricted. Please contact platform support.'
       : errorParam === 'config_missing'
       ? 'Authentication configuration is missing. Please contact platform administrators.'
       : null;
@@ -129,6 +131,29 @@ function PlayerLoginForm() {
         router.replace('/admin/dashboard');
         router.refresh();
         return;
+      }
+
+      const { data: profRestrict } = await (supabase.from('profiles') as any)
+        .select('account_status, login_disabled, restriction_expires_at, restriction_reason, suspension_reason')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (profRestrict) {
+        const expired =
+          Boolean(profRestrict.restriction_expires_at) &&
+          new Date(profRestrict.restriction_expires_at).getTime() <= Date.now();
+        const blocked =
+          profRestrict.account_status === 'disabled' ||
+          (!expired && (profRestrict.account_status === 'suspended' || profRestrict.login_disabled === true));
+        if (blocked) {
+          await supabase.auth.signOut();
+          setCustomError(
+            profRestrict.restriction_reason ||
+              profRestrict.suspension_reason ||
+              'Your account is currently suspended or restricted from signing in.'
+          );
+          return;
+        }
       }
 
       // Safe redirect: always redirect player to /dashboard (or safe relative next url if not /admin)

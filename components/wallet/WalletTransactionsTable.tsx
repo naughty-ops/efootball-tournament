@@ -32,6 +32,14 @@ interface WalletTransactionsTableProps {
   initialTransactions: WalletTransactionItem[];
 }
 
+const DEBIT_TX_TYPES = new Set([
+  'ONE_VS_ONE_ENTRY_FEE',
+  'TOURNAMENT_ENTRY_FEE',
+  'MATCH_ESCROW_LOCK',
+  'PAYOUT_COMPLETED',
+  'ADMIN_DEBIT',
+]);
+
 export default function WalletTransactionsTable({ initialTransactions }: WalletTransactionsTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedType, setSelectedType] = useState<string>('all');
@@ -217,9 +225,14 @@ export default function WalletTransactionsTable({ initialTransactions }: WalletT
               <option value="ONE_VS_ONE_ENTRY_FEE">1v1 Match Entry</option>
               <option value="ONE_VS_ONE_PRIZE">1v1 Match Victory</option>
               <option value="ONE_VS_ONE_ENTRY_REFUND">1v1 Match Refund</option>
+              <option value="TOURNAMENT_ENTRY_FEE">Tournament Entry Fee</option>
+              <option value="TOURNAMENT_ENTRY_REFUND">Tournament Refund</option>
               <option value="TOURNAMENT_PRIZE">Tournament Prize</option>
               <option value="PAYOUT_COMPLETED">Payout Completed</option>
+              <option value="PAYOUT_REVERSAL">Payout Reversal</option>
               <option value="BONUS_REWARD">Bonus Reward</option>
+              <option value="ADMIN_CREDIT">Admin Credit</option>
+              <option value="ADMIN_DEBIT">Admin Debit</option>
               <option value="ADMIN_ADJUSTMENT">Admin Adjustment</option>
               <option value="DEPOSIT_APPROVED">Deposit Approved</option>
             </select>
@@ -288,16 +301,14 @@ export default function WalletTransactionsTable({ initialTransactions }: WalletT
                         </td>
                         <td
                           className={`py-3.5 px-4 text-right font-black text-sm font-display ${
-                            tx.transactionType === 'ONE_VS_ONE_ENTRY_FEE'
-                              ? 'text-amber-400'
-                              : tx.transactionType === 'PAYOUT_COMPLETED'
-                              ? 'text-blue-300'
+                            DEBIT_TX_TYPES.has(tx.transactionType)
+                              ? tx.transactionType === 'PAYOUT_COMPLETED'
+                                ? 'text-blue-300'
+                                : 'text-amber-400'
                               : 'text-emerald-400'
                           }`}
                         >
-                          {tx.transactionType === 'ONE_VS_ONE_ENTRY_FEE' || tx.transactionType === 'PAYOUT_COMPLETED'
-                            ? '-'
-                            : '+'}
+                          {DEBIT_TX_TYPES.has(tx.transactionType) ? '-' : '+'}
                           ₹{tx.amountInr.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
                         <td className="py-3.5 px-4 text-white/60 whitespace-nowrap">
@@ -329,16 +340,14 @@ export default function WalletTransactionsTable({ initialTransactions }: WalletT
                       <div className="text-right shrink-0">
                         <div
                           className={`text-sm font-black font-display ${
-                            tx.transactionType === 'ONE_VS_ONE_ENTRY_FEE'
-                              ? 'text-amber-400'
-                              : tx.transactionType === 'PAYOUT_COMPLETED'
-                              ? 'text-blue-300'
+                            DEBIT_TX_TYPES.has(tx.transactionType)
+                              ? tx.transactionType === 'PAYOUT_COMPLETED'
+                                ? 'text-blue-300'
+                                : 'text-amber-400'
                               : 'text-emerald-400'
                           }`}
                         >
-                          {tx.transactionType === 'ONE_VS_ONE_ENTRY_FEE' || tx.transactionType === 'PAYOUT_COMPLETED'
-                            ? '-'
-                            : '+'}
+                          {DEBIT_TX_TYPES.has(tx.transactionType) ? '-' : '+'}
                           ₹{tx.amountInr.toLocaleString('en-IN')}
                         </div>
                         <div className="mt-1">{getStatusBadge(tx.status)}</div>
@@ -421,16 +430,14 @@ export default function WalletTransactionsTable({ initialTransactions }: WalletT
                 <span className="text-white/60">Amount</span>
                 <span
                   className={`font-black text-sm font-display ${
-                    selectedTx.transactionType === 'ONE_VS_ONE_ENTRY_FEE'
-                      ? 'text-amber-400'
-                      : selectedTx.transactionType === 'PAYOUT_COMPLETED'
-                      ? 'text-blue-300'
+                    DEBIT_TX_TYPES.has(selectedTx.transactionType)
+                      ? selectedTx.transactionType === 'PAYOUT_COMPLETED'
+                        ? 'text-blue-300'
+                        : 'text-amber-400'
                       : 'text-emerald-400'
                   }`}
                 >
-                  {selectedTx.transactionType === 'ONE_VS_ONE_ENTRY_FEE' || selectedTx.transactionType === 'PAYOUT_COMPLETED'
-                    ? '-'
-                    : '+'}
+                  {DEBIT_TX_TYPES.has(selectedTx.transactionType) ? '-' : '+'}
                   ₹{selectedTx.amountInr.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </span>
               </div>
