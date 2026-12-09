@@ -406,8 +406,8 @@ export default function AdminMediaDesk({
 
       {/* Asset Preview Modal */}
       {previewAsset && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative w-full max-w-3xl rounded-3xl bg-[#0B0B7A] border border-white/20 p-6 shadow-2xl space-y-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="relative w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#0B0B7A] border border-white/20 p-5 sm:p-6 shadow-2xl space-y-4">
             <button
               onClick={() => {
                 setPreviewAsset(null);
@@ -495,8 +495,8 @@ export default function AdminMediaDesk({
 
       {/* Delete Confirmation Modal */}
       {assetToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative w-full max-w-md rounded-3xl bg-[#0B0B7A] border border-rose-500/30 p-6 shadow-2xl space-y-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#0B0B7A] border border-rose-500/30 p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400">
                 <AlertTriangle className="w-6 h-6" />
@@ -554,8 +554,8 @@ export default function AdminMediaDesk({
 
       {/* Admin Upload Modal */}
       {isUploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg rounded-3xl bg-[#0B0B7A] border border-white/20 p-6 shadow-2xl space-y-5">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#0B0B7A] border border-white/20 p-5 sm:p-6 shadow-2xl space-y-5">
             <button
               onClick={() => setIsUploadModalOpen(false)}
               className="absolute right-4 top-4 p-1.5 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-colors"

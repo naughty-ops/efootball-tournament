@@ -622,15 +622,15 @@ export default function AdminMatchSchedulerDeskPage({
 
       {/* Modal: Bulk Schedule Matchday */}
       {isBulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-lg rounded-2xl bg-[#0B0E17] border border-slate-800 p-6 shadow-2xl text-white">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#0B0E17] border border-slate-800 p-5 sm:p-6 shadow-2xl text-white">
             <h3 className="text-lg font-bold text-white mb-1">Bulk Schedule Matchday</h3>
             <p className="text-xs text-slate-400 mb-4">
               Sequentially schedule all fixtures in a matchday or round with automatic staggered kickoff times and deadlines.
             </p>
 
             <form onSubmit={handleBulkSchedule} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Matchday Number</label>
                   <Input
@@ -654,7 +654,7 @@ export default function AdminMatchSchedulerDeskPage({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Duration (Mins)</label>
                   <Input
@@ -714,8 +714,8 @@ export default function AdminMatchSchedulerDeskPage({
 
       {/* Modal: Individual Match Scheduling */}
       {editingMatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-md rounded-2xl bg-[#0B0E17] border border-slate-800 p-6 shadow-2xl text-white">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#0B0E17] border border-slate-800 p-5 sm:p-6 shadow-2xl text-white">
             <h3 className="text-lg font-bold text-white mb-1">Schedule Match</h3>
             <p className="text-xs text-slate-400 mb-4">
               {editingMatch.participantAUser?.username || 'TBD'} vs {editingMatch.participantBUser?.username || 'TBD'}
@@ -733,7 +733,7 @@ export default function AdminMatchSchedulerDeskPage({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Grace Period (Mins)</label>
                   <Input
@@ -792,8 +792,8 @@ export default function AdminMatchSchedulerDeskPage({
 
       {/* Modal: Reschedule Match */}
       {reschedulingMatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-md rounded-2xl bg-[#0B0E17] border border-slate-800 p-6 shadow-2xl text-white">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#0B0E17] border border-slate-800 p-5 sm:p-6 shadow-2xl text-white">
             <h3 className="text-lg font-bold text-white mb-1">Reschedule Match</h3>
             <p className="text-xs text-slate-400 mb-4">
               Rescheduling resets player check-ins and clears open no-show flags.
@@ -846,8 +846,8 @@ export default function AdminMatchSchedulerDeskPage({
 
       {/* Modal: Extend Deadline */}
       {extendingMatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-md rounded-2xl bg-[#0B0E17] border border-slate-800 p-6 shadow-2xl text-white">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#0B0E17] border border-slate-800 p-5 sm:p-6 shadow-2xl text-white">
             <h3 className="text-lg font-bold text-white mb-1">Extend Match Deadline</h3>
             <p className="text-xs text-slate-400 mb-4">
               Add extra time to the match completion and check-in window.

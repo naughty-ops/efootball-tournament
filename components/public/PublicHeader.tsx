@@ -61,10 +61,10 @@ export default function PublicHeader() {
   return (
     <header className="sticky top-0 z-50 w-full px-2 sm:px-6 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] sm:pt-4 transition-all">
       {/* Centered Pill Container */}
-      <div className="mx-auto max-w-6xl rounded-3xl sm:rounded-full bg-[#1A1AE8]/95 sm:bg-[#2020EE]/95 backdrop-blur-xl border border-white/20 shadow-2xl p-2 sm:px-6 sm:py-2.5 flex flex-col md:flex-row items-center justify-between gap-2 sm:gap-4 transition-all">
+      <div className="mx-auto max-w-6xl rounded-3xl lg:rounded-full bg-[#1A1AE8]/95 lg:bg-[#2020EE]/95 backdrop-blur-xl border border-white/20 shadow-2xl p-2 sm:px-6 sm:py-2.5 flex flex-col lg:flex-row items-center justify-between gap-2 lg:gap-4 transition-all">
         
         {/* Top bar on mobile / Left area on desktop */}
-        <div className="w-full md:w-auto flex items-center justify-between gap-2 shrink-0">
+        <div className="w-full lg:w-auto flex items-center justify-between gap-2 shrink-0">
           {/* Brand Logo */}
           <Link href="/" prefetch={true} className="flex items-center gap-2 group py-1">
             <div className="flex items-center gap-2">
@@ -85,7 +85,7 @@ export default function PublicHeader() {
           </Link>
 
           {/* Mobile Right: Auth & Live Action Controls (Visible on mobile < md) */}
-          <div className="flex md:hidden items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex lg:hidden items-center gap-1 sm:gap-1.5 shrink-0">
             {/* Live Badge on mobile */}
             <Link href="/live" prefetch={true}>
               <Badge
@@ -151,12 +151,12 @@ export default function PublicHeader() {
         </div>
 
         {/* Center: Public Navigation Bar (ALWAYS VISIBLE on all screens - NO hamburger menu) */}
-        <div className="w-full md:w-auto flex-1 flex justify-center items-center overflow-x-auto no-scrollbar py-0.5">
+        <div className="w-full lg:w-auto lg:flex-1 min-w-0 flex justify-center items-center overflow-x-auto no-scrollbar py-0.5">
           <PublicNav />
         </div>
 
         {/* Right: Desktop Auth & Live Action Controls (Visible on md+) */}
-        <div className="hidden md:flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="hidden lg:flex items-center gap-2 sm:gap-3 shrink-0">
           {/* Live eSports Pill */}
           <Link href="/live" prefetch={true}>
             <Badge

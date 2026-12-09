@@ -84,14 +84,16 @@ export default function ShareMatchModal({ match, onClose }: ShareMatchModalProps
       >
         {/* Close Button */}
         <button
+          type="button"
+          aria-label="Close modal"
           onClick={onClose}
-          className="absolute top-5 right-5 h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer"
+          className="absolute top-4 right-4 sm:top-5 sm:right-5 h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer"
         >
           <X className="h-4 w-4" />
         </button>
 
         {/* Modal Header */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pr-10 min-w-0">
           <div className="h-12 w-12 rounded-2xl bg-[#FFFF00] text-[#08088F] flex items-center justify-center shadow-lg shadow-yellow-500/20 shrink-0">
             <Share2 className="h-6 w-6" />
           </div>
@@ -113,7 +115,7 @@ export default function ShareMatchModal({ match, onClose }: ShareMatchModalProps
               {match.card?.name || '1v1'}
             </span>
           </div>
-          <div className="border-x border-white/10">
+          <div className="border-y border-white/10 py-2 min-[360px]:py-0 min-[360px]:border-y-0 min-[360px]:border-x">
             <span className="text-[10px] uppercase font-bold text-white/60 block">Entry Fee</span>
             <span className="text-xs sm:text-sm font-black text-white block">
               ₹{match.card?.entry_amount || 0}

@@ -45,29 +45,31 @@ export default function JoinMatchModal({
   };
 
   const content = (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
       <div
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar rounded-[28px] bg-[#1010C5] border border-white/20 p-5 sm:p-7 text-white shadow-2xl shadow-black/80 relative space-y-6"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto no-scrollbar rounded-[28px] bg-[#1010C5] border border-white/20 p-5 sm:p-7 text-white shadow-2xl shadow-black/80 relative space-y-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
         <button
+          type="button"
+          aria-label="Close modal"
           onClick={onClose}
-          className="absolute top-5 right-5 h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer"
+          className="absolute top-4 right-4 sm:top-5 sm:right-5 h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer"
         >
           <X className="h-4 w-4" />
         </button>
 
         {/* Header */}
-        <div className="flex items-center gap-3">
-          <div className="h-12 w-12 rounded-2xl bg-[#FFFF00] text-[#08088F] flex items-center justify-center shadow-lg shadow-yellow-500/20 shrink-0">
-            <Swords className="h-6 w-6" />
+        <div className="flex items-center gap-3 pr-10 min-w-0">
+          <div className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-[#FFFF00] text-[#08088F] flex items-center justify-center shadow-lg shadow-yellow-500/20 shrink-0">
+            <Swords className="h-5 w-5 sm:h-6 sm:w-6" />
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-[10px] font-black uppercase tracking-widest text-[#FFFF00] block">
               1 VS 1 Arena Duel
             </span>
-            <h3 className="text-xl sm:text-2xl font-black font-display uppercase tracking-wider text-white">
+            <h3 className="text-lg sm:text-2xl font-black font-display uppercase tracking-wider text-white leading-tight">
               Join Challenge Room
             </h3>
           </div>

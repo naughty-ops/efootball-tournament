@@ -503,25 +503,25 @@ export default function PublicTournamentClientView({
   return (
     <div className="w-full bg-transparent">
       {/* 1. PUBLIC HERO BANNER */}
-      <div className="bg-[#1010C5] text-white border-b border-white/20 shadow-xl relative overflow-hidden rounded-[32px] mx-4 sm:mx-6 my-4 p-6 sm:p-8">
+      <div className="bg-[#1010C5] text-white border-b border-white/20 shadow-xl relative overflow-hidden rounded-[24px] sm:rounded-[32px] my-3 sm:my-4 p-4 sm:p-8">
         <div className="absolute -top-16 -right-16 w-64 h-64 bg-[#3434FF]/30 rounded-full blur-3xl pointer-events-none" />
-        <div className="max-w-6xl mx-auto space-y-6 relative z-10">
+        <div className="max-w-6xl mx-auto space-y-5 sm:space-y-6 relative z-10 min-w-0">
           {/* Breadcrumb & Share Trigger */}
-          <div className="flex items-center justify-between gap-4">
-            <Button asChild variant="ghost" size="sm" className="text-[#D9DCFF] hover:text-white hover:bg-white/10 rounded-full text-xs font-black gap-1.5 px-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <Button asChild variant="ghost" size="sm" className="text-[#D9DCFF] hover:text-white hover:bg-white/10 rounded-full text-xs font-black gap-1.5 px-2.5 sm:px-3 shrink-0">
               <Link href="/tournaments">
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-4 w-4 shrink-0" />
                 <span>All Tournaments</span>
               </Link>
             </Button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
               <Button
                 size="sm"
                 onClick={() => setIsShareModalOpen(true)}
-                className="h-8 px-4 text-xs font-black bg-[#FFFF00] hover:bg-[#FFFF00]/90 text-[#08088F] gap-1.5 rounded-full shadow-md"
+                className="h-8 px-3 sm:px-4 text-[11px] sm:text-xs font-black bg-[#FFFF00] hover:bg-[#FFFF00]/90 text-[#08088F] gap-1.5 rounded-full shadow-md"
               >
-                <Share2 className="h-3.5 w-3.5" />
+                <Share2 className="h-3.5 w-3.5 shrink-0" />
                 <span>Share Link & QR</span>
               </Button>
               <Button
@@ -561,7 +561,7 @@ export default function PublicTournamentClientView({
               )}
             </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black font-display uppercase tracking-wider text-white">
+            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black font-display uppercase tracking-wider text-white break-words">
               {tournament.name}
             </h1>
 
@@ -603,7 +603,7 @@ export default function PublicTournamentClientView({
 
       {/* 2. CHAMPION BANNER (If Completed) */}
       {isCompleted && champion && (
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 mb-6">
+        <div className="max-w-6xl mx-auto mb-6">
           <PublicChampionBanner
             champion={champion}
             runnerUp={runnerUp}
@@ -613,7 +613,7 @@ export default function PublicTournamentClientView({
       )}
 
       {/* 3. TOURNAMENT NAVIGATION TABS */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6">
+      <div className="max-w-6xl mx-auto min-w-0">
         <div className="mb-6">
           <SwipeableTabBar
             tabs={tabItems}

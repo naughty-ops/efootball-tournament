@@ -239,7 +239,7 @@ export default function PlayerDashboardHeader({
 
             {/* Dropdown Popover */}
             {isDropdownOpen && (
-              <div className="absolute right-2 top-14 w-72 rounded-2xl bg-[#0B0B7C] border border-white/25 shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-2 top-14 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-[#0B0B7C] border border-white/25 shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150">
                 <div className="flex items-center gap-2.5 pb-3 border-b border-white/10">
                   <div className="relative">
                     <div className="h-9 w-9 rounded-full bg-gradient-to-tr from-[#FFFF00] to-yellow-300 text-[#08088F] flex items-center justify-center font-black text-sm shadow-md overflow-hidden">

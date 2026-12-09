@@ -239,7 +239,7 @@ export default function AdminGroupTransitionPage({
 
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-sans">
+            <table className="w-full min-w-[540px] text-left text-xs font-sans">
               <thead className="bg-secondary/40 text-[#0B3323] font-bold border-b border-border text-[11px]">
                 <tr>
                   <th className="p-3 w-16 text-center">Seed</th>
@@ -356,7 +356,7 @@ export default function AdminGroupTransitionPage({
           </CardHeader>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs font-sans">
+              <table className="w-full min-w-[540px] text-left text-xs font-sans">
                 <thead className="bg-secondary/20 text-[#0B3323] font-bold border-b border-border text-[11px]">
                   <tr>
                     <th className="p-3">Participant</th>

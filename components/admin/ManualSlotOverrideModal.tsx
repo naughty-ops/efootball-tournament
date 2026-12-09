@@ -63,12 +63,12 @@ export function ManualSlotOverrideModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       {/* Backdrop */}
       <div className="fixed inset-0 bg-black/50 backdrop-blur-xs" onClick={onClose} />
 
       {/* Modal Card */}
-      <div className="relative w-full max-w-md bg-white rounded-3xl border border-border shadow-2xl p-6 z-10 space-y-4">
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-3xl border border-border shadow-2xl p-5 sm:p-6 z-10 space-y-4">
         <div className="flex items-center justify-between border-b border-border/60 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-primary">

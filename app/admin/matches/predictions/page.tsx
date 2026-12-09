@@ -206,7 +206,7 @@ export default function AdminPredictionHistoryPage() {
           </div>
         ) : (
           <div className="w-full overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="w-full min-w-[540px] text-xs text-left">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/80 text-[10px] font-black uppercase text-slate-500 tracking-wider">
                   <th className="py-3 px-4">User</th>

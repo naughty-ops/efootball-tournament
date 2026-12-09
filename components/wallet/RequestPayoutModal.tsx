@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Coins,
   X,
@@ -63,12 +64,16 @@ export default function RequestPayoutModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
-      <div className="w-full max-w-md rounded-2xl bg-[#080854] border border-white/20 shadow-2xl p-5 text-white relative">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] animate-in fade-in duration-150">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#080854] border border-white/20 shadow-2xl p-5 text-white relative">
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-lg text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+          aria-label="Close modal"
+          className="absolute top-4 right-4 p-1.5 rounded-lg text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
         >
           <X className="h-4 w-4" />
         </button>
@@ -173,6 +178,7 @@ export default function RequestPayoutModal({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

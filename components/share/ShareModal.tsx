@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Share2,
@@ -29,17 +30,22 @@ export function ShareModal({ isOpen, onClose, tournamentId, tournamentName }: Sh
   const qrRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
+    if (!isOpen) {
       document.body.style.overflow = '';
+      return;
     }
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   // Generate dynamic public URL (works locally, preview, and production)
   const getPublicUrl = () => {
@@ -107,8 +113,12 @@ export function ShareModal({ isOpen, onClose, tournamentId, tournamentName }: Sh
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]"
+    >
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
@@ -116,26 +126,28 @@ export function ShareModal({ isOpen, onClose, tournamentId, tournamentName }: Sh
       />
 
       {/* Modal Card */}
-      <div className="relative w-full max-w-md bg-white border border-slate-200 rounded-3xl p-6 shadow-2xl z-10 space-y-5 animate-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-2xl z-10 space-y-5 animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-2xl bg-[#0B3323] text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
               <Share2 className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-base font-black text-[#0B3323] tracking-tight">
                 Share Public Tournament
               </h3>
-              <p className="text-xs text-slate-500 font-semibold truncate max-w-[220px]">
+              <p className="text-xs text-slate-500 font-semibold truncate max-w-[200px] sm:max-w-[240px]">
                 {tournamentName}
               </p>
             </div>
           </div>
 
           <button
+            type="button"
+            aria-label="Close modal"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 transition-colors"
+            className="text-slate-400 hover:text-slate-700 p-2 rounded-xl hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -143,11 +155,11 @@ export function ShareModal({ isOpen, onClose, tournamentId, tournamentName }: Sh
 
         {/* Public URL Box */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <label className="text-[11px] font-extrabold uppercase text-[#0B3323] tracking-wider block">
               Permanent Public URL
             </label>
-            <Badge className="bg-emerald-600 text-white font-bold text-[9px] uppercase border-0">
+            <Badge className="bg-emerald-600 text-white font-bold text-[9px] uppercase border-0 whitespace-nowrap shrink-0">
               PUBLIC READ-ONLY
             </Badge>
           </div>
@@ -234,6 +246,7 @@ export function ShareModal({ isOpen, onClose, tournamentId, tournamentName }: Sh
           </a>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

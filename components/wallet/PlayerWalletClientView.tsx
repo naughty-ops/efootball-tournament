@@ -75,7 +75,7 @@ export default function PlayerWalletClientView({
               Financial Intelligence Hub
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-white font-display uppercase tracking-wide mt-1 truncate">
+          <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl font-black text-white font-display uppercase tracking-wide mt-1 leading-tight break-words">
             Player Wallet & Payouts
           </h1>
           <p className="text-xs sm:text-sm text-white/60">

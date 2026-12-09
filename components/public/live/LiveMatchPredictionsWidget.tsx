@@ -117,7 +117,7 @@ export function LiveMatchPredictionsWidget({
   return (
     <Card className="p-4 sm:p-5 rounded-3xl border border-slate-200 bg-white shadow-xs space-y-4 font-sans">
       {/* Widget Header */}
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2">
           <Badge className="bg-[#0B3323] text-emerald-400 font-black text-[10px] uppercase px-2.5 py-0.5">
             LIVE PREDICTION
@@ -175,7 +175,7 @@ export function LiveMatchPredictionsWidget({
       )}
 
       {/* Voting Buttons */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:gap-3">
         {/* Player A Button */}
         <button
           disabled={isLocked || submitting || !participantA}

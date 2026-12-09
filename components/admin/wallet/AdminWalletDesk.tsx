@@ -441,7 +441,7 @@ export default function AdminWalletDesk({
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
+                  <table className="w-full min-w-[780px] text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-white/10 bg-[#060645]/50 text-white/60 text-[10px] uppercase font-black tracking-wider">
                         <th className="py-3 px-4">Deposit Ref & Date</th>
@@ -836,8 +836,8 @@ export default function AdminWalletDesk({
 
       {/* MODAL 1: APPROVE DEPOSIT CONFIRMATION */}
       {approvingDeposit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className="relative max-w-md w-full bg-[#0A0A7A] border-2 border-[#00C853]/50 rounded-2xl p-6 shadow-2xl text-white space-y-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
+          <div className="relative max-w-md w-full max-h-[90dvh] overflow-y-auto bg-[#0A0A7A] border-2 border-[#00C853]/50 rounded-2xl p-5 sm:p-6 shadow-2xl text-white space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <div className="h-9 w-9 rounded-xl bg-[#00C853]/20 border border-[#00C853]/40 flex items-center justify-center text-[#00E676]">
@@ -939,8 +939,8 @@ export default function AdminWalletDesk({
 
       {/* MODAL 2: REJECT DEPOSIT WITH MANDATORY REASON */}
       {rejectingDeposit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className="relative max-w-md w-full bg-[#0A0A7A] border-2 border-red-500/50 rounded-2xl p-6 shadow-2xl text-white space-y-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
+          <div className="relative max-w-md w-full max-h-[90dvh] overflow-y-auto bg-[#0A0A7A] border-2 border-red-500/50 rounded-2xl p-5 sm:p-6 shadow-2xl text-white space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <div className="h-9 w-9 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-300">
@@ -1037,8 +1037,8 @@ export default function AdminWalletDesk({
 
       {/* MODAL 3: PRIVATE SCREENSHOT LIGHTBOX */}
       {selectedProofUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
-          <div className="relative max-w-lg w-full bg-[#0A0A7A] border border-white/20 rounded-2xl p-4 shadow-2xl">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
+          <div className="relative max-w-lg w-full max-h-[90dvh] overflow-y-auto bg-[#0A0A7A] border border-white/20 rounded-2xl p-4 shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
                 <FileText className="h-4 w-4 text-[#FFFF00]" />

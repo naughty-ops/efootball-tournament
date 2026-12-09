@@ -498,7 +498,7 @@ export default function AdminPayoutsDesk({
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full min-w-[780px] text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-white/10 bg-white/5 text-white/60 font-black uppercase text-[10px] tracking-wider">
                       <th className="py-3 px-3">Player</th>
@@ -795,8 +795,8 @@ export default function AdminPayoutsDesk({
       {/* MODAL 1: VIEW DECRYPTED TRANSFER DETAILS FOR EXTERNAL BANKING */}
       {/* ============================================================ */}
       {selectedPayout && actionType === 'view_details' && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-[#0B0B7C] border-2 border-white/20 rounded-3xl max-w-lg w-full p-6 shadow-2xl text-white space-y-5">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0B0B7C] border-2 border-white/20 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl text-white space-y-5">
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-[#FFFF00]" />
@@ -925,8 +925,8 @@ export default function AdminPayoutsDesk({
       {/* MODAL 2: RECORD EXTERNAL PAYMENT (MANDATORY UTR) */}
       {/* ============================================================ */}
       {selectedPayout && actionType === 'mark_paid' && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-[#0B0B7C] border-2 border-white/20 rounded-3xl max-w-md w-full p-6 shadow-2xl text-white space-y-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0B0B7C] border-2 border-white/20 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl text-white space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <FileCheck className="h-5 w-5 text-[#00E676]" />
@@ -1015,8 +1015,8 @@ export default function AdminPayoutsDesk({
       {/* MODAL 3: MARK AS FAILED (MANDATORY REASON) */}
       {/* ============================================================ */}
       {selectedPayout && actionType === 'mark_failed' && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-[#0B0B7C] border-2 border-red-500/50 rounded-3xl max-w-md w-full p-6 shadow-2xl text-white space-y-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0B0B7C] border-2 border-red-500/50 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl text-white space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <AlertCircle className="h-5 w-5 text-rose-400" />
@@ -1087,8 +1087,8 @@ export default function AdminPayoutsDesk({
       {/* MODAL 4: PRIZE ALLOCATION CONFIRMATION */}
       {/* ============================================================ */}
       {selectedTournament && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-[#0B0B7C] border-2 border-[#FFFF00]/50 rounded-3xl max-w-lg w-full p-6 shadow-2xl text-white space-y-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0B0B7C] border-2 border-[#FFFF00]/50 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl text-white space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <Trophy className="h-5 w-5 text-[#FFFF00]" />
@@ -1110,7 +1110,7 @@ export default function AdminPayoutsDesk({
 
             <div className="p-3 rounded-xl bg-white/5 border border-white/10 space-y-2 text-xs">
               <div className="font-bold text-white/70">Configured Prize Breakdown:</div>
-              <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2 text-center text-[11px]">
                 <div className="p-2 rounded-lg bg-black/30 border border-white/10">
                   <span className="text-white/50 block text-[10px]">Champion (1st)</span>
                   <span className="font-bold text-[#FFFF00] block truncate">

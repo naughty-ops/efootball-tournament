@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Trophy,
   X,
@@ -96,13 +97,17 @@ export default function SubmitMatchScoreModal({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md rounded-3xl bg-[#0B0B7A] border border-white/20 p-6 shadow-2xl space-y-4">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#0B0B7A] border border-white/20 p-5 sm:p-6 shadow-2xl space-y-4">
         <button
+          type="button"
           onClick={onClose}
           disabled={loading}
-          className="absolute right-4 top-4 p-1.5 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+          aria-label="Close modal"
+          className="absolute right-4 top-4 p-1.5 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
@@ -211,6 +216,7 @@ export default function SubmitMatchScoreModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

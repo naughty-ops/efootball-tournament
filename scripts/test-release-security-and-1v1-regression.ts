@@ -275,6 +275,43 @@ function runSuite() {
     'Realtime hook subscriptions or backoff missing'
   );
 
+  const mig1v1Rls = readSource('supabase/migrations/20261208153000_enable_and_harden_one_vs_one_rls.sql');
+  const sevenTables = [
+    'one_vs_one_cards',
+    'one_vs_one_matches',
+    'one_vs_one_match_players',
+    'one_vs_one_results',
+    'one_vs_one_disputes',
+    'one_vs_one_events',
+    'one_vs_one_eligibility_records',
+  ];
+  check(
+    'DB-SEC-2: 1v1 RLS migration enables RLS and revokes anon/PUBLIC access across all 7 tables',
+    sevenTables.every(
+      (tbl) =>
+        mig1v1Rls.includes(`ALTER TABLE public.${tbl} ENABLE ROW LEVEL SECURITY;`) &&
+        mig1v1Rls.includes(`REVOKE ALL ON TABLE public.${tbl} FROM PUBLIC, anon, authenticated;`)
+    ) &&
+      ['one_vs_one_matches', 'one_vs_one_match_players', 'one_vs_one_results', 'one_vs_one_disputes', 'one_vs_one_events'].every(
+        (tbl) =>
+          mig1v1Rls.includes(`GRANT SELECT ON TABLE public.${tbl} TO authenticated;`) &&
+          !mig1v1Rls.includes(`GRANT INSERT ON TABLE public.${tbl} TO authenticated`)
+      ),
+    'Missing ENABLE ROW LEVEL SECURITY or least-privilege grants for one or more 1v1 tables'
+  );
+  check(
+    'DB-SEC-3: 1v1 RLS migration prevents policy recursion, uses fixed search_path, and preserves upsert/card RBAC',
+    mig1v1Rls.includes('CREATE OR REPLACE FUNCTION public.is_one_vs_one_match_participant(p_match_id uuid)') &&
+      mig1v1Rls.includes("SET search_path TO 'pg_catalog', 'public', 'pg_temp'") &&
+      mig1v1Rls.includes('REVOKE ALL ON FUNCTION public.is_one_vs_one_match_participant(uuid) FROM PUBLIC, anon;') &&
+      mig1v1Rls.includes('public.is_one_vs_one_match_participant(match_id)') &&
+      !mig1v1Rls.includes('FROM public.one_vs_one_match_players p2') &&
+      mig1v1Rls.includes('FOR UPDATE') &&
+      mig1v1Rls.includes('public.is_tournament_admin()') &&
+      mig1v1Rls.includes("public.has_admin_role('moderator'::public.admin_role)"),
+    'Non-recursive participant helper, search_path, eligibility update, or admin RBAC check missing'
+  );
+
   // Summary
   console.log('\n================================================================');
   const passedCount = results.filter((r) => r.passed).length;

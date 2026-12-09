@@ -94,23 +94,25 @@ export default function CompetitionMatchesHub({
       {/* Competition Mode Segmented Selector */}
       <div
         data-swipe-ignore="true"
-        className="no-swipe flex items-center gap-2 p-1.5 bg-[#07074A] border border-white/15 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar shadow-inner"
+        className="no-swipe grid grid-cols-2 sm:inline-flex items-center gap-1.5 sm:gap-2 p-1.5 bg-[#07074A] border border-white/15 rounded-2xl w-full sm:w-fit max-w-full shadow-inner"
       >
         <button
+          type="button"
           onClick={() => handleModeChange('tournaments')}
           className={cn(
-            'flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider transition-all duration-200 cursor-pointer shrink-0',
+            'flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-sm font-black uppercase tracking-wider transition-all duration-200 cursor-pointer min-w-0',
             activeMode === 'tournaments'
               ? 'bg-[#00E676] text-[#08088F] shadow-md shadow-[#00E676]/20'
               : 'text-white/70 hover:text-white hover:bg-white/5'
           )}
         >
-          <Trophy className="h-4 w-4" />
-          <span>Tournament Fixtures</span>
+          <Trophy className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+          <span className="truncate sm:hidden">Fixtures</span>
+          <span className="hidden sm:inline whitespace-nowrap">Tournament Fixtures</span>
           {initialMatches.length > 0 && (
             <span
               className={cn(
-                'ml-1 px-1.5 py-0.5 text-[10px] rounded-full font-black leading-none',
+                'px-1.5 py-0.5 text-[10px] rounded-full font-black leading-none shrink-0',
                 activeMode === 'tournaments'
                   ? 'bg-[#08088F] text-[#00E676]'
                   : 'bg-white/10 text-white/70'
@@ -122,24 +124,26 @@ export default function CompetitionMatchesHub({
         </button>
 
         <button
+          type="button"
           onClick={() => handleModeChange('1v1')}
           className={cn(
-            'flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider transition-all duration-200 cursor-pointer shrink-0',
+            'flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-sm font-black uppercase tracking-wider transition-all duration-200 cursor-pointer min-w-0',
             activeMode === '1v1'
               ? 'bg-[#FFFF00] text-[#08088F] shadow-md shadow-yellow-500/25'
               : 'text-white/70 hover:text-white hover:bg-white/5'
           )}
         >
-          <Flame className={cn('h-4 w-4', activeMode === '1v1' ? 'text-[#FF168B]' : 'text-[#FF168B]/80')} />
-          <span>1 VS 1 Challenge Arena</span>
+          <Flame className={cn('h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0', activeMode === '1v1' ? 'text-[#FF168B]' : 'text-[#FF168B]/80')} />
+          <span className="truncate sm:hidden">1v1 Arena</span>
+          <span className="hidden sm:inline whitespace-nowrap">1 VS 1 Challenge Arena</span>
           {active1v1Match ? (
-            <span className="ml-1 px-2 py-0.5 text-[10px] rounded-full font-black leading-none bg-[#FF168B] text-white animate-pulse">
-              Active Match
+            <span className="hidden min-[400px]:inline-flex px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] rounded-full font-black leading-none bg-[#FF168B] text-white animate-pulse shrink-0">
+              Active
             </span>
           ) : (
             <span
               className={cn(
-                'ml-1 px-2 py-0.5 text-[10px] rounded-full font-black leading-none border',
+                'px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] rounded-full font-black leading-none border shrink-0',
                 activeMode === '1v1'
                   ? 'bg-[#FF168B] text-white border-[#FF168B]'
                   : 'bg-[#FF168B]/20 text-[#FF168B] border-[#FF168B]/40'

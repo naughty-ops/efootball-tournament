@@ -448,9 +448,9 @@ export default function AdminParticipantsPage({ params }: { params: Promise<{ id
 
       {/* Manual Add Participant Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
           <div className="fixed inset-0 bg-black/70 backdrop-blur-xs" onClick={() => setIsAddModalOpen(false)} />
-          <Card className="relative w-full max-w-md bg-[#1818D4] border border-white/20 shadow-2xl z-10 p-6 space-y-4 rounded-3xl text-white">
+          <Card className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#1818D4] border border-white/20 shadow-2xl z-10 p-5 sm:p-6 space-y-4 rounded-3xl text-white">
             <CardHeader className="p-0 pb-2 border-b border-white/10">
               <CardTitle className="text-xl font-black font-display uppercase tracking-wider text-white">
                 Add Participant

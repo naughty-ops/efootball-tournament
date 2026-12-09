@@ -67,7 +67,7 @@ export default function AdminTopNav({ onMenuClick, adminEmail: propAdminEmail }:
           <Menu className="h-5 w-5" />
         </Button>
 
-        <div className="relative w-full min-w-0 max-w-[160px] sm:max-w-xs">
+        <div className="relative w-full min-w-0 max-w-[135px] min-[360px]:max-w-[180px] sm:max-w-xs">
           <Search className="absolute left-3 top-3 h-4 w-4 text-[#D9DCFF]/60 shrink-0" />
           <Input
             placeholder="Search..."

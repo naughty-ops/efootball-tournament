@@ -363,7 +363,7 @@ export default function TournamentPaymentsAdminPage({
       {/* Requests Table */}
       <Card className="bg-white border-border shadow-xs overflow-hidden rounded-2xl">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
+          <table className="w-full min-w-[720px] text-xs text-left">
             <thead className="bg-[#F8FAFC] border-b border-border text-[11px] font-black uppercase text-muted-foreground tracking-wider">
               <tr>
                 <th className="py-3 px-4">Player Details</th>
@@ -750,8 +750,8 @@ export default function TournamentPaymentsAdminPage({
 
       {/* Approve Confirmation Modal */}
       {approveModalItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl space-y-5 border border-slate-200 text-[#0A0D14]">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-5 sm:p-7 max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl space-y-5 border border-slate-200 text-[#0A0D14]">
             <div className="space-y-1">
               <div className="h-10 w-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
                 <Check className="h-5 w-5" />
@@ -815,8 +815,8 @@ export default function TournamentPaymentsAdminPage({
 
       {/* Reject Confirmation Modal */}
       {rejectModalItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl space-y-5 border border-slate-200 text-[#0A0D14]">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-5 sm:p-7 max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl space-y-5 border border-slate-200 text-[#0A0D14]">
             <div className="space-y-1">
               <div className="h-10 w-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center font-bold">
                 <X className="h-5 w-5" />

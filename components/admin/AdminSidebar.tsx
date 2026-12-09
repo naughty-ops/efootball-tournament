@@ -136,11 +136,11 @@ export default function AdminSidebar({
 
       <aside
         className={cn(
-          'w-64 border-r border-white/15 bg-[#08088F] flex flex-col justify-between h-screen fixed lg:sticky top-0 left-0 z-50 transition-transform duration-300 ease-in-out text-white',
+          'w-64 max-w-[85vw] border-r border-white/15 bg-[#08088F] flex flex-col justify-between h-dvh overflow-hidden fixed lg:sticky top-0 left-0 z-50 transition-transform duration-300 ease-in-out text-white pb-[env(safe-area-inset-bottom,0px)]',
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
-        <div className="p-5 flex flex-col gap-6">
+        <div className="p-4 sm:p-5 flex flex-col gap-5 flex-1 min-h-0">
           {/* Admin Brand Header */}
           <div className="flex items-center justify-between px-1">
             <Link

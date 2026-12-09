@@ -131,7 +131,7 @@ export default function PlayerTicketConversationView({
             </h1>
           </div>
 
-          <div className="text-right text-xs text-white/60">
+          <div className="text-left sm:text-right text-xs text-white/60">
             <p>Submitted: <span className="text-white font-medium">{formatDate(ticket.created_at)}</span></p>
             <p>Category: <span className="text-[#FFFF00] font-bold uppercase">{ticket.category.replace(/_/g, ' ')}</span></p>
           </div>
@@ -217,7 +217,7 @@ export default function PlayerTicketConversationView({
         )}
 
         {/* Conversation Thread Card */}
-        <Card className="bg-[#1818D4] border border-white/20 rounded-[28px] p-6 shadow-2xl text-white space-y-4">
+        <Card className="bg-[#1818D4] border border-white/20 rounded-[24px] sm:rounded-[28px] p-4 sm:p-6 shadow-2xl text-white space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-white/10">
             <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider">
               <MessageSquare className="h-4 w-4 text-[#FFFF00]" />
@@ -286,7 +286,7 @@ export default function PlayerTicketConversationView({
                 className="w-full rounded-2xl border border-white/20 bg-[#0A0A7A] p-3 text-xs text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-[#FFFF00] resize-none"
               />
 
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <span className="text-[11px] text-white/50">
                   Submitting a reply notifies our administrators to review your ticket.
                 </span>
@@ -294,7 +294,7 @@ export default function PlayerTicketConversationView({
                 <Button
                   type="submit"
                   disabled={isSubmitting || !replyText.trim()}
-                  className="rounded-full bg-[#FFFF00] hover:bg-[#FFFF00]/90 text-[#08088F] font-black text-xs uppercase tracking-wider gap-1.5 h-10 px-6 cursor-pointer"
+                  className="w-full sm:w-auto rounded-full bg-[#FFFF00] hover:bg-[#FFFF00]/90 text-[#08088F] font-black text-xs uppercase tracking-wider gap-1.5 h-10 px-6 cursor-pointer shrink-0"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>{isSubmitting ? 'Sending...' : 'Send Reply'}</span>

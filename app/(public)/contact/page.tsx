@@ -54,16 +54,16 @@ export default function ContactPage() {
   };
 
   return (
-    <div className="space-y-10 max-w-5xl mx-auto pb-16 text-white px-2 sm:px-4">
+    <div className="space-y-10 max-w-5xl mx-auto pb-16 text-white">
       {/* Hero Banner Header matching homepage */}
-      <div className="relative overflow-hidden rounded-[32px] sm:rounded-[40px] bg-gradient-to-br from-[#1E1EF5] via-[#2A2AFF] to-[#1212B8] p-6 sm:p-10 border border-white/20 shadow-2xl space-y-4">
+      <div className="relative overflow-hidden rounded-[28px] sm:rounded-[40px] bg-gradient-to-br from-[#1E1EF5] via-[#2A2AFF] to-[#1212B8] p-5 sm:p-10 border border-white/20 shadow-2xl space-y-4">
         <div className="absolute top-0 right-0 w-80 h-80 bg-[#FFFF00]/10 rounded-full blur-3xl pointer-events-none" />
         <div className="relative z-10 space-y-3">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-[#FFFF00] text-xs font-black uppercase tracking-wider">
             <ShieldAlert className="h-3.5 w-3.5" />
             <span>Operations & Support Desk</span>
           </div>
-          <h1 className="text-3xl sm:text-5xl font-black font-display uppercase tracking-tight text-white leading-tight">
+          <h1 className="text-2xl min-[360px]:text-3xl sm:text-5xl font-black font-display uppercase tracking-tight text-white leading-tight">
             COMMUNITY SUPPORT <br />
             <span className="text-[#FFFF00]">& DIRECT ASSISTANCE</span>
           </h1>
@@ -265,7 +265,7 @@ export default function ContactPage() {
               </div>
               <div className="space-y-1">
                 <h3 className="text-base font-black font-display uppercase tracking-wide text-white">Direct Admin Contact</h3>
-                <p className="text-xs text-[#FFFF00] font-mono font-bold">ye.agrajj@gmail.com</p>
+                <p className="text-xs text-[#FFFF00] font-mono font-bold break-all">ye.agrajj@gmail.com</p>
                 <p className="text-[11px] text-[#D9DCFF]/70">For sponsorship, official tournament partnerships, or legal inquiries.</p>
               </div>
             </CardContent>

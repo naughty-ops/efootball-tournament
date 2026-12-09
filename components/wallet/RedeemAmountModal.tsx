@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import {
   Coins,
@@ -54,7 +55,7 @@ export default function RedeemAmountModal({
     destination: string;
   } | null>(null);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const parsedAmount = parseFloat(amountStr) || 0;
   const preferredMethod = paymentMethods.find((m) => m.id === selectedMethodId) || paymentMethods[0];
@@ -123,9 +124,9 @@ export default function RedeemAmountModal({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150">
-      <div className="w-full max-w-lg rounded-3xl bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-blue-400/25 shadow-2xl p-5 sm:p-7 text-white relative max-h-[92vh] overflow-y-auto no-scrollbar">
+  return createPortal(
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] animate-in fade-in duration-150">
+      <div className="w-full max-w-lg rounded-3xl bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-blue-400/25 shadow-2xl p-5 sm:p-7 text-white relative max-h-[90dvh] overflow-y-auto no-scrollbar">
         <button
           onClick={handleClose}
           disabled={loading}
@@ -429,6 +430,7 @@ export default function RedeemAmountModal({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import {
   X,
@@ -107,9 +108,11 @@ export default function AvatarPickerModal({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-2xl rounded-[32px] bg-[#0A0A7A] border border-white/20 p-5 sm:p-7 shadow-2xl flex flex-col max-h-[90vh]">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="relative w-full max-w-2xl rounded-[32px] bg-[#0A0A7A] border border-white/20 p-5 sm:p-7 shadow-2xl flex flex-col max-h-[90dvh]">
         {/* Close Button */}
         <button
           onClick={onClose}
@@ -299,6 +302,7 @@ export default function AvatarPickerModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

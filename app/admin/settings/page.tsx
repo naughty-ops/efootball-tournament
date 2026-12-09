@@ -572,8 +572,8 @@ export default function AdminSettingsPage() {
 
       {/* Add New Slide Modal / Dialog */}
       {newSlideModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-border shadow-2xl max-w-xl w-full p-6 space-y-5 animate-in zoom-in-95 duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-3xl border border-border shadow-2xl max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-5 animate-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="text-lg font-extrabold text-[#0B3323] flex items-center gap-2">
                 <Sparkles className="h-5 w-5 text-primary" />

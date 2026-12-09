@@ -616,7 +616,7 @@ export default function AdminGroupsPage({ params }: { params: Promise<{ id: stri
                 <CardContent className="p-4 space-y-4">
                   {/* Standings Preview Table */}
                   <div className="overflow-x-auto rounded-xl border border-slate-200">
-                    <table className="w-full text-left text-xs font-sans">
+                    <table className="w-full min-w-[360px] text-left text-xs font-sans">
                       <thead className="bg-[#F1F5F9] text-[#0A0D14] font-black border-b border-slate-200 text-xs">
                         <tr>
                           <th className="p-2.5 w-8 text-center text-[#0A0D14] font-black">#</th>
@@ -677,9 +677,9 @@ export default function AdminGroupsPage({ params }: { params: Promise<{ id: stri
 
       {/* Group Setup Modal */}
       {isSetupModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200" onClick={() => setIsSetupModalOpen(false)} />
-          <Card className="relative w-full max-w-md bg-white border border-slate-200 shadow-2xl z-10 p-6 space-y-5 rounded-3xl animate-in zoom-in-95 duration-200 text-[#0A0D14]">
+          <Card className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white border border-slate-200 shadow-2xl z-10 p-5 sm:p-6 space-y-5 rounded-3xl animate-in zoom-in-95 duration-200 text-[#0A0D14]">
             <CardHeader className="p-0 pb-2">
               <CardTitle className="text-xl font-black text-[#0A0D14] uppercase tracking-tight">World Cup Group Stage Setup</CardTitle>
               <CardDescription className="text-xs text-[#334155] font-medium">

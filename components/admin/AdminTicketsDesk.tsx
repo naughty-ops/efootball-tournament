@@ -862,7 +862,7 @@ export default function AdminTicketsDesk({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[820px] text-left text-xs">
               <thead>
                 <tr className="bg-[#0A0A7A]/70 border-b border-white/10 text-[11px] uppercase tracking-wider text-white/60 font-black">
                   <th className="py-3.5 px-3 w-10">
@@ -1132,8 +1132,8 @@ export default function AdminTicketsDesk({
 
       {/* BULK ACTION MODAL */}
       {bulkModalType && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-[#0A0A7A] border border-white/20 rounded-[28px] max-w-md w-full p-6 space-y-4 text-white shadow-2xl">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0A0A7A] border border-white/20 rounded-[24px] sm:rounded-[28px] max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 text-white shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div>
                 <h3 className="text-base font-black font-display uppercase tracking-wider text-[#FFFF00]">
@@ -1262,8 +1262,8 @@ export default function AdminTicketsDesk({
 
       {/* SINGLE QUICK ACTION MODAL */}
       {quickActionTicket && modalType && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-[#0A0A7A] border border-white/20 rounded-[28px] max-w-md w-full p-6 space-y-4 text-white shadow-2xl">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0A0A7A] border border-white/20 rounded-[24px] sm:rounded-[28px] max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 text-white shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div>
                 <h3 className="text-base font-black font-display uppercase tracking-wider">

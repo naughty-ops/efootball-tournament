@@ -274,7 +274,7 @@ export default function PlayerSettingsClientView({
       )}
 
       {/* 1. SECTION: Personal Information */}
-      <Card className="bg-[#1818D4] border border-white/20 shadow-2xl rounded-[32px] p-5 sm:p-8 text-white space-y-6">
+      <Card className="bg-[#1818D4] border border-white/20 shadow-2xl rounded-[24px] sm:rounded-[32px] p-4 sm:p-8 text-white space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-2xl bg-[#0A0A7A] border border-white/20 flex items-center justify-center text-[#FFFF00]">
@@ -317,11 +317,11 @@ export default function PlayerSettingsClientView({
         </div>
 
         {/* Identity & Avatar Row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-[#0A0A7A] border border-white/15">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3.5 sm:p-4 rounded-2xl bg-[#0A0A7A] border border-white/15 min-w-0">
+          <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 flex-1">
             <div
               onClick={() => setIsAvatarModalOpen(true)}
-              className="relative h-16 w-16 sm:h-20 sm:w-20 rounded-full bg-[#050550] border-2 border-[#FFFF00] flex items-center justify-center overflow-hidden cursor-pointer hover:scale-105 transition-transform shrink-0 shadow-lg"
+              className="relative h-14 w-14 sm:h-20 sm:w-20 rounded-full bg-[#050550] border-2 border-[#FFFF00] flex items-center justify-center overflow-hidden cursor-pointer hover:scale-105 transition-transform shrink-0 shadow-lg"
               title="Click to choose official avatar"
             >
               <Image
@@ -332,12 +332,12 @@ export default function PlayerSettingsClientView({
                 className="object-cover w-full h-full"
               />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg sm:text-xl font-black uppercase tracking-wider text-white">{displayName}</h3>
-                <Badge className="bg-[#FFFF00] text-[#08088F] text-[10px] font-black uppercase">Official</Badge>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h3 className="text-base sm:text-xl font-black uppercase tracking-wider text-white break-words">{displayName}</h3>
+                <Badge className="bg-[#FFFF00] text-[#08088F] text-[10px] font-black uppercase shrink-0">Official</Badge>
               </div>
-              <p className="text-xs text-white/70">{userEmail}</p>
+              <p className="text-xs text-white/70 break-all mt-0.5">{userEmail}</p>
               <p className="text-[11px] text-white/50 mt-1">Member since {userCreatedAt ? new Date(userCreatedAt).toLocaleDateString() : '2026'}</p>
             </div>
           </div>
@@ -346,7 +346,7 @@ export default function PlayerSettingsClientView({
             type="button"
             onClick={() => setIsAvatarModalOpen(true)}
             size="sm"
-            className="rounded-full bg-[#0A0A7A] hover:bg-[#1010C5] text-[#FFFF00] border border-white/20 text-xs font-black uppercase tracking-wider gap-1.5 h-10 px-4 shrink-0"
+            className="w-full sm:w-auto rounded-full bg-[#0A0A7A] hover:bg-[#1010C5] text-[#FFFF00] border border-white/20 text-xs font-black uppercase tracking-wider gap-1.5 h-10 px-4 shrink-0"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>Choose Avatar</span>

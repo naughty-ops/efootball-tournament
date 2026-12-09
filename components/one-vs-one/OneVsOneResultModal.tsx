@@ -154,7 +154,7 @@ export default function OneVsOneResultModal({
         </button>
 
         {/* Header */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pr-10 min-w-0">
           <div className="h-10 w-10 rounded-2xl bg-[#FF168B]/15 border border-[#FF168B]/30 flex items-center justify-center text-[#FF168B] shadow-[0_0_15px_rgba(255,22,139,0.25)] shrink-0">
             <Trophy className="h-5 w-5" />
           </div>

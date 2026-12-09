@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -38,10 +39,14 @@ export function ConfirmModal({
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]"
+    >
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-[#08088F]/85 backdrop-blur-md animate-in fade-in duration-200"
@@ -49,7 +54,7 @@ export function ConfirmModal({
       />
 
       {/* Modal Card */}
-      <div className="relative w-full max-w-md bg-[#1818D4] rounded-[32px] border border-white/20 shadow-2xl p-6 sm:p-8 z-10 space-y-5 animate-in zoom-in-95 duration-200 text-white">
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#1818D4] rounded-[24px] sm:rounded-[32px] border border-white/20 shadow-2xl p-5 sm:p-8 z-10 space-y-5 animate-in zoom-in-95 duration-200 text-white">
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3.5">
             <div
@@ -66,8 +71,10 @@ export function ConfirmModal({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-[#D9DCFF] hover:text-white p-1.5 rounded-full hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-[#FFFF00]"
+            aria-label="Close modal"
+            className="text-[#D9DCFF] hover:text-white p-2 rounded-full hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-[#FFFF00] shrink-0 cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -102,7 +109,8 @@ export function ConfirmModal({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -132,10 +140,14 @@ export function BaseModal({
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]"
+    >
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-[#08088F]/85 backdrop-blur-md animate-in fade-in duration-200"
@@ -143,15 +155,17 @@ export function BaseModal({
       />
 
       {/* Modal Card */}
-      <div className="relative w-full max-w-lg bg-[#1818D4] rounded-[32px] border border-white/20 shadow-2xl p-6 sm:p-8 z-10 space-y-5 animate-in zoom-in-95 duration-200 text-white">
+      <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-[#1818D4] rounded-[24px] sm:rounded-[32px] border border-white/20 shadow-2xl p-5 sm:p-8 z-10 space-y-5 animate-in zoom-in-95 duration-200 text-white">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tight font-display">{title}</h3>
             {description && <p className="text-xs sm:text-sm text-[#D9DCFF] mt-1">{description}</p>}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-[#D9DCFF] hover:text-white p-1.5 rounded-full hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-[#FFFF00]"
+            aria-label="Close modal"
+            className="text-[#D9DCFF] hover:text-white p-2 rounded-full hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-[#FFFF00] shrink-0 cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -159,6 +173,7 @@ export function BaseModal({
 
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

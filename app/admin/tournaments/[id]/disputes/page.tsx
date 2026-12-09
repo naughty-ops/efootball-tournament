@@ -520,8 +520,8 @@ export default function AdminDisputesDeskPage({
 
       {/* Modal: Administrative Resolution Decision */}
       {activeDispute && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-lg rounded-2xl bg-[#0B0E17] border border-slate-800 p-6 shadow-2xl text-white space-y-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#0B0E17] border border-slate-800 p-5 sm:p-6 shadow-2xl text-white space-y-4">
             <h3 className="text-lg font-bold text-white">Dispute Decision Desk</h3>
             <p className="text-xs text-slate-400">
               Resolve dispute #{activeDispute.id.slice(0, 8)} ({activeDispute.reason.replace(/_/g, ' ')})
@@ -659,8 +659,8 @@ export default function AdminDisputesDeskPage({
 
       {/* Audit Activity Logs Modal */}
       {auditLogsMatchId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-lg rounded-2xl bg-[#0B0E17] border border-slate-800 p-6 shadow-2xl text-white space-y-4 max-h-[80vh] flex flex-col">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="relative w-full max-w-lg rounded-2xl bg-[#0B0E17] border border-slate-800 p-5 sm:p-6 shadow-2xl text-white space-y-4 max-h-[85dvh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <History className="w-4 h-4 text-[#FFFF00]" />

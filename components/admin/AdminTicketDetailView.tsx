@@ -1058,8 +1058,8 @@ export default function AdminTicketDetailView({
 
       {/* RESOLUTION MODAL */}
       {isResolveModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-[#0A0A7A] border border-white/20 rounded-[28px] max-w-lg w-full p-6 space-y-4 text-white shadow-2xl">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0A0A7A] border border-white/20 rounded-[24px] sm:rounded-[28px] max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 text-white shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="text-base font-black font-display uppercase tracking-wider text-[#00C853] flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5" />
@@ -1186,8 +1186,8 @@ export default function AdminTicketDetailView({
 
       {/* REJECTION MODAL */}
       {isRejectModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-[#0A0A7A] border border-white/20 rounded-[28px] max-w-md w-full p-6 space-y-4 text-white shadow-2xl">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0A0A7A] border border-white/20 rounded-[24px] sm:rounded-[28px] max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 text-white shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="text-base font-black font-display uppercase tracking-wider text-[#FF3B30] flex items-center gap-2">
                 <XCircle className="h-5 w-5" />
@@ -1238,8 +1238,8 @@ export default function AdminTicketDetailView({
 
       {/* REOPEN MODAL */}
       {isReopenModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-[#0A0A7A] border border-white/20 rounded-[28px] max-w-md w-full p-6 space-y-4 text-white shadow-2xl">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0A0A7A] border border-white/20 rounded-[24px] sm:rounded-[28px] max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 text-white shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="text-base font-black font-display uppercase tracking-wider text-[#FFFF00] flex items-center gap-2">
                 <RotateCcw className="h-5 w-5" />
@@ -1276,8 +1276,8 @@ export default function AdminTicketDetailView({
 
       {/* ESCALATE MODAL */}
       {isEscalateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-[#0A0A7A] border border-white/20 rounded-[28px] max-w-md w-full p-6 space-y-4 text-white shadow-2xl">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-[#0A0A7A] border border-white/20 rounded-[24px] sm:rounded-[28px] max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 text-white shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="text-base font-black font-display uppercase tracking-wider text-[#FF3B30] flex items-center gap-2">
                 <AlertTriangle className="h-5 w-5" />

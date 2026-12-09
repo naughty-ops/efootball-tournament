@@ -85,7 +85,7 @@ export default function OneVsOneCreditIssueModal({
         </button>
 
         {/* Header */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pr-10 min-w-0">
           <div className="h-10 w-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.25)] shrink-0">
             <ShieldAlert className="h-5 w-5" />
           </div>

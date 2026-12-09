@@ -130,7 +130,7 @@ export function CsvImportModal({
       {/* Modal Content */}
       <div className="relative w-full max-w-3xl bg-white rounded-3xl border border-slate-200 shadow-2xl p-6 z-10 space-y-6 max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-[#1D1DE0] border border-slate-200 shadow-xs">
               <FileSpreadsheet className="h-6 w-6" />

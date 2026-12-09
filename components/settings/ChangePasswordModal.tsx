@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   KeyRound,
   Eye,
@@ -34,7 +35,7 @@ export default function ChangePasswordModal({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,9 +87,9 @@ export default function ChangePasswordModal({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-      <div className="relative w-full max-w-md rounded-[28px] bg-[#0A0A7A] border border-white/20 shadow-2xl p-6 text-white space-y-5">
+  return createPortal(
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/80 backdrop-blur-md animate-in fade-in">
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[28px] bg-[#0A0A7A] border border-white/20 shadow-2xl p-5 sm:p-6 text-white space-y-5">
         <button
           onClick={handleClose}
           className="absolute top-4 right-4 p-2 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors"
@@ -204,6 +205,7 @@ export default function ChangePasswordModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -623,8 +624,8 @@ export function TournamentRegistrationCard({
           </div>
         ) : !currentUser ? (
           /* State 3: Visitor is Not Logged In */
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-3xl bg-[#1010C5] border border-white/15">
-            <div className="space-y-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-3xl bg-[#1010C5] border border-white/15 min-w-0">
+            <div className="space-y-1 min-w-0">
               <span className="text-sm font-black text-white block">
                 Player Account Required
               </span>
@@ -633,14 +634,14 @@ export function TournamentRegistrationCard({
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <Button asChild className="bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs rounded-full h-10 px-5 shadow-md gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
+              <Button asChild className="flex-1 sm:flex-initial bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs rounded-full h-10 px-4 sm:px-5 shadow-md gap-1.5">
                 <Link href={loginRedirectUrl}>
-                  <LogIn className="h-4 w-4" />
+                  <LogIn className="h-4 w-4 shrink-0" />
                   <span>Sign In to Register</span>
                 </Link>
               </Button>
-              <Button asChild variant="outline" className="text-xs font-bold rounded-full h-10 px-4 border-white/40 text-white hover:bg-white/10">
+              <Button asChild variant="outline" className="flex-1 sm:flex-initial text-xs font-bold rounded-full h-10 px-4 border-white/40 text-white hover:bg-white/10">
                 <Link href={`/signup?next=${encodeURIComponent(pathname || `/tournaments/${tournament.id}`)}`}>
                   Sign Up
                 </Link>
@@ -767,9 +768,19 @@ export function TournamentRegistrationCard({
         )}
 
         {/* Financial Confirmation Modal */}
-        {confirmModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl space-y-5 border border-slate-200 text-[#0A0D14] animate-in zoom-in-95 duration-200">
+        {confirmModalOpen &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] animate-in fade-in duration-200"
+              onClick={() => !isRegistering && setConfirmModalOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white rounded-3xl p-5 sm:p-7 max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl space-y-5 border border-slate-200 text-[#0A0D14] animate-in zoom-in-95 duration-200"
+              >
               <div className="space-y-2">
                 <div className="h-12 w-12 rounded-2xl bg-indigo-50 text-[#08088F] flex items-center justify-center border border-indigo-100">
                   {isPaidTournament ? <Wallet className="h-6 w-6 text-[#08088F]" /> : <Trophy className="h-6 w-6 text-[#00C853]" />}
@@ -842,13 +853,13 @@ export function TournamentRegistrationCard({
                 </div>
               )}
 
-              <div className="flex items-center gap-3 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
                 <Button
                   type="button"
                   variant="ghost"
                   onClick={() => setConfirmModalOpen(false)}
                   disabled={isRegistering}
-                  className="flex-1 rounded-xl text-xs font-black h-11 border-2 border-slate-300 bg-white text-[#0A0D14] hover:bg-slate-100 hover:border-slate-400 hover:text-black transition-all shadow-xs cursor-pointer"
+                  className="w-full sm:flex-1 rounded-xl text-xs font-black min-h-[44px] border-2 border-slate-300 bg-white text-[#0A0D14] hover:bg-slate-100 hover:border-slate-400 hover:text-black transition-all shadow-xs cursor-pointer"
                 >
                   Cancel
                 </Button>
@@ -856,7 +867,7 @@ export function TournamentRegistrationCard({
                   type="button"
                   onClick={handleRegistration}
                   disabled={isRegistering}
-                  className="flex-1 font-black text-xs rounded-xl h-11 shadow-sm uppercase tracking-wider transition-all disabled:opacity-50 bg-[#08088F] hover:bg-[#06066B] text-white cursor-pointer"
+                  className="w-full sm:flex-1 font-black text-xs rounded-xl min-h-[44px] shadow-sm uppercase tracking-wider transition-all disabled:opacity-50 bg-[#08088F] hover:bg-[#06066B] text-white cursor-pointer"
                 >
                   {isRegistering ? (
                     <Loader2 className="h-4 w-4 animate-spin text-current" />
@@ -868,13 +879,24 @@ export function TournamentRegistrationCard({
                 </Button>
               </div>
             </div>
-          </div>
-        )}
+          </div>,
+            document.body
+          )}
 
         {/* Withdrawal & Refund Confirmation Modal */}
-        {withdrawModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl space-y-5 border border-slate-200 text-[#0A0D14] animate-in zoom-in-95 duration-200">
+        {withdrawModalOpen &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] animate-in fade-in duration-200"
+              onClick={() => !isCancelling && setWithdrawModalOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white rounded-3xl p-5 sm:p-7 max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl space-y-5 border border-slate-200 text-[#0A0D14] animate-in zoom-in-95 duration-200"
+              >
               <div className="space-y-2">
                 <div className="h-12 w-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100">
                   <AlertTriangle className="h-6 w-6 text-rose-600" />
@@ -903,13 +925,13 @@ export function TournamentRegistrationCard({
                 </div>
               )}
 
-              <div className="flex items-center gap-3 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
                 <Button
                   type="button"
                   variant="ghost"
                   onClick={() => setWithdrawModalOpen(false)}
                   disabled={isCancelling}
-                  className="flex-1 rounded-xl text-xs font-black h-11 border-2 border-slate-300 bg-white text-[#0A0D14] hover:bg-slate-100 hover:border-slate-400 hover:text-black transition-all shadow-xs cursor-pointer"
+                  className="w-full sm:flex-1 rounded-xl text-xs font-black min-h-[44px] border-2 border-slate-300 bg-white text-[#0A0D14] hover:bg-slate-100 hover:border-slate-400 hover:text-black transition-all shadow-xs cursor-pointer"
                 >
                   Keep Registration
                 </Button>
@@ -917,14 +939,15 @@ export function TournamentRegistrationCard({
                   type="button"
                   onClick={handleWithdrawalAndRefund}
                   disabled={isCancelling}
-                  className="flex-1 font-black text-xs rounded-xl h-11 shadow-sm uppercase tracking-wider transition-all disabled:opacity-50 bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                  className="w-full sm:flex-1 font-black text-xs rounded-xl min-h-[44px] shadow-sm uppercase tracking-wider transition-all disabled:opacity-50 bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                 >
                   {isCancelling ? <Loader2 className="h-4 w-4 animate-spin text-white" /> : 'Confirm Withdrawal'}
                 </Button>
               </div>
             </div>
-          </div>
-        )}
+          </div>,
+            document.body
+          )}
 
         {/* Add Money Modal (Top-Up Directly with Shortfall Pre-filled) */}
         {walletSettings && (

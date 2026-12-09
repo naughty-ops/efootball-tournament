@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertCircle, X, ShieldAlert, CheckCircle2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -72,13 +73,17 @@ export default function ReportMatchIssueModal({
     }, 1500);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md rounded-2xl bg-[#0B0E17] border border-slate-800 p-6 shadow-2xl">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#0B0E17] border border-slate-800 p-5 sm:p-6 shadow-2xl">
         <button
+          type="button"
           onClick={onClose}
           disabled={loading}
-          className="absolute right-4 top-4 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          aria-label="Close modal"
+          className="absolute right-4 top-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
@@ -171,6 +176,7 @@ export default function ReportMatchIssueModal({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

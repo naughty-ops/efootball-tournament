@@ -8,7 +8,7 @@ export default function AboutPage() {
   return (
     <div className="space-y-10 max-w-5xl mx-auto pb-16 text-white">
       {/* Hero Banner Header matching homepage */}
-      <div className="relative overflow-hidden rounded-[32px] sm:rounded-[40px] bg-gradient-to-br from-[#1E1EF5] via-[#2A2AFF] to-[#1212B8] p-6 sm:p-10 lg:p-12 border border-white/20 shadow-2xl space-y-5">
+      <div className="relative overflow-hidden rounded-[28px] sm:rounded-[40px] bg-gradient-to-br from-[#1E1EF5] via-[#2A2AFF] to-[#1212B8] p-5 sm:p-10 lg:p-12 border border-white/20 shadow-2xl space-y-5">
         <div className="absolute top-0 right-0 w-80 h-80 bg-[#FFFF00]/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-0 w-72 h-72 bg-[#FF168B]/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -18,7 +18,7 @@ export default function AboutPage() {
             <span>Official Esports Platform</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black font-display uppercase tracking-tight text-white leading-[1.05]">
+          <h1 className="text-2xl min-[360px]:text-3xl sm:text-5xl lg:text-6xl font-black font-display uppercase tracking-tight text-white leading-[1.05]">
             COMPETITIVE FOOTBALL <br />
             <span className="text-[#FFFF00]">ELEVATED TO ESPORTS</span>
           </h1>

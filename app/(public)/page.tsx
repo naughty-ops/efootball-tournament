@@ -178,7 +178,7 @@ export default async function HomePage() {
       {isHeroVisible && (
         <section
           className={cn(
-            'relative rounded-[32px] sm:rounded-[40px] bg-gradient-to-br from-[#1E1EF5] via-[#2A2AFF] to-[#1212B8] p-6 sm:p-10 lg:p-12 border border-white/20 shadow-2xl overflow-hidden',
+            'relative rounded-[28px] sm:rounded-[40px] bg-gradient-to-br from-[#1E1EF5] via-[#2A2AFF] to-[#1212B8] p-4 sm:p-10 lg:p-12 border border-white/20 shadow-2xl overflow-hidden',
             getVisibilityClass(heroSec)
           )}
         >
@@ -194,7 +194,7 @@ export default async function HomePage() {
                 <span>{heroData.tagline || 'OFFICIAL COMPETITIVE ARENA'}</span>
               </div>
 
-              <h1 className="text-4xl sm:text-6xl lg:text-7xl font-black text-white uppercase tracking-tight leading-[0.95] font-display headline-stencil">
+              <h1 className="text-3xl min-[360px]:text-4xl sm:text-6xl lg:text-7xl font-black text-white uppercase tracking-tight leading-[0.95] font-display headline-stencil">
                 {heroData.title_main || 'THE PITCH'} <br />
                 <span className="text-[#FFFF00]">{heroData.title_highlight || 'IS OURS'}</span>
               </h1>
@@ -205,11 +205,11 @@ export default async function HomePage() {
               </p>
 
               {/* Pill Action Buttons matching reference */}
-              <div className="flex flex-wrap items-center gap-3.5 pt-2">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5 pt-2">
                 <Button
                   asChild
                   size="lg"
-                  className="rounded-full bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-sm tracking-wider uppercase px-7 py-3.5 shadow-xl hover:scale-105 active:scale-95 transition-all"
+                  className="w-full min-[400px]:w-auto rounded-full bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs sm:text-sm tracking-wider uppercase px-5 sm:px-7 py-3 sm:py-3.5 shadow-xl hover:scale-105 active:scale-95 transition-all"
                 >
                   <Link href={heroData.primary_button_url || '/tournaments'}>
                     {heroData.primary_button_label || 'Join Tournaments'}
@@ -219,7 +219,7 @@ export default async function HomePage() {
                 <Button
                   asChild
                   size="lg"
-                  className="rounded-full bg-[#FF168B] hover:bg-[#FF168B]/90 text-white font-black text-sm tracking-wider uppercase px-7 py-3.5 shadow-xl hover:scale-105 active:scale-95 transition-all shadow-pink-500/25 flex items-center gap-2"
+                  className="w-full min-[400px]:w-auto rounded-full bg-[#FF168B] hover:bg-[#FF168B]/90 text-white font-black text-xs sm:text-sm tracking-wider uppercase px-5 sm:px-7 py-3 sm:py-3.5 shadow-xl hover:scale-105 active:scale-95 transition-all shadow-pink-500/25 flex items-center justify-center gap-2"
                 >
                   <Link href="/dashboard/matches?mode=1v1" className="flex items-center gap-2">
                     <Flame className="h-4 w-4 fill-white" />
@@ -231,9 +231,9 @@ export default async function HomePage() {
                   asChild
                   variant="outline"
                   size="lg"
-                  className="rounded-full border-2 border-white/60 hover:border-white text-white font-black text-sm tracking-wider uppercase px-7 py-3.5 hover:bg-white/10 transition-all"
+                  className="w-full min-[400px]:w-auto rounded-full border-2 border-white/60 hover:border-white text-white font-black text-xs sm:text-sm tracking-wider uppercase px-5 sm:px-7 py-3 sm:py-3.5 hover:bg-white/10 transition-all"
                 >
-                  <Link href={heroData.secondary_button_url || '/live'} className="flex items-center gap-2">
+                  <Link href={heroData.secondary_button_url || '/live'} className="flex items-center justify-center gap-2">
                     <Play className="h-4 w-4 fill-white" />
                     <span>{heroData.secondary_button_label || 'Watch Arena'}</span>
                   </Link>
@@ -243,7 +243,7 @@ export default async function HomePage() {
               {/* Embedded Special Spotlight Card */}
               {isFeaturedTournVisible && (
                 <div className={cn('pt-4', getVisibilityClass(featuredTournSec))}>
-                  <div className="rounded-3xl bg-[#1010A8] border border-white/15 overflow-hidden shadow-xl max-w-md group hover:border-[#FFFF00]/60 transition-all">
+                  <div className="rounded-3xl bg-[#1010A8] border border-white/15 overflow-hidden shadow-xl w-full lg:max-w-md group hover:border-[#FFFF00]/60 transition-all">
                     <div className="p-4 sm:p-5 flex items-center justify-between">
                       <div className="space-y-1">
                         <span className="text-[10px] font-black uppercase tracking-wider text-[#FFFF00]">

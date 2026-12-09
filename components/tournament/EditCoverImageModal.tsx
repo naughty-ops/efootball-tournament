@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { Image as ImageIcon, Check, Loader2, Link2, Sparkles, X } from 'lucide-react';
 import { updateTournamentBannerImage } from '@/services/tournamentService';
@@ -51,9 +52,11 @@ export function EditCoverImageModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-lg overflow-hidden bg-white rounded-3xl shadow-2xl border border-border">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white rounded-3xl shadow-2xl border border-border">
         {/* Header */}
         <div className="flex items-center justify-between p-5 bg-[#F4F8F5] border-b border-border">
           <div className="flex items-center gap-2">
@@ -188,6 +191,7 @@ export function EditCoverImageModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

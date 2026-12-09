@@ -11,7 +11,7 @@ export default function PublicFooter() {
       {/* Decorative Top Yellow Bar */}
       <div className="w-full h-1 bg-[#FFFF00]" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14 pb-6 sm:pb-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] sm:pb-8">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 lg:gap-12 pb-8 sm:pb-10 border-b border-white/10">
           {/* Brand Info */}
           <div className="md:col-span-1 space-y-4">

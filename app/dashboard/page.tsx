@@ -133,7 +133,7 @@ export default async function PlayerDashboardPage({ searchParams }: PageProps) {
               </div>
 
               <div>
-                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black font-display uppercase tracking-wider text-white">
+                <h1 className="text-2xl min-[360px]:text-3xl sm:text-4xl lg:text-5xl font-black font-display uppercase tracking-wider text-white break-words">
                   Welcome back, <span className="text-[#FFFF00]">{fullName}</span>!
                 </h1>
                 <p className="text-xs sm:text-sm text-[#D9DCFF]/90 mt-1 max-w-2xl font-medium leading-relaxed">
@@ -142,10 +142,10 @@ export default async function PlayerDashboardPage({ searchParams }: PageProps) {
               </div>
 
               {/* In-Game Tag Pill */}
-              <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-[#0A0A7A] border border-white/20 text-xs font-mono">
-                <Gamepad2 className="h-4 w-4 text-[#FFFF00]" />
-                <span className="text-[#D9DCFF] font-medium">eFootball ID:</span>
-                <span className="font-black text-[#FFFF00] tracking-wide">{efootballId}</span>
+              <div className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 sm:px-4 py-2 rounded-2xl bg-[#0A0A7A] border border-white/20 text-xs font-mono max-w-full">
+                <Gamepad2 className="h-4 w-4 text-[#FFFF00] shrink-0" />
+                <span className="text-[#D9DCFF] font-medium whitespace-nowrap">eFootball ID:</span>
+                <span className="font-black text-[#FFFF00] tracking-wide whitespace-nowrap">{efootballId}</span>
               </div>
             </div>
 
@@ -180,7 +180,7 @@ export default async function PlayerDashboardPage({ searchParams }: PageProps) {
         </div>
 
         {/* 5 Primary Metric KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
           {/* 1. Registered Tournaments */}
           <Card className="bg-[#1818D4] border-white/20 shadow-xl rounded-2xl p-4 hover:border-[#FFFF00] transition-all text-white">
             <div className="flex items-center justify-between">
@@ -279,7 +279,7 @@ export default async function PlayerDashboardPage({ searchParams }: PageProps) {
           </Card>
 
           {/* 5. Total Lifetime Earnings */}
-          <Card className="bg-[#1818D4] border-white/20 shadow-xl rounded-2xl p-4 hover:border-[#00C853] transition-all text-white col-span-2 lg:col-span-1">
+          <Card className="bg-[#1818D4] border-white/20 shadow-xl rounded-2xl p-4 hover:border-[#00C853] transition-all text-white col-span-2 md:col-span-2 lg:col-span-1">
             <div className="flex items-center justify-between">
               <span className="text-[10px] min-[360px]:text-xs font-black text-[#00E676] uppercase tracking-wider truncate">
                 Earnings

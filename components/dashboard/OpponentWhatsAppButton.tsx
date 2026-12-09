@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { MessageCircle, AlertCircle, ShieldAlert, CheckCircle2, ExternalLink, X, Swords } from 'lucide-react';
 import type { PlayerMatchItem } from '@/services/playerDashboardService';
 import { buildWhatsAppMatchUrl } from '@/lib/utils/whatsapp';
@@ -107,21 +108,23 @@ export default function OpponentWhatsAppButton({
       </button>
 
       {/* Friendly Accessible Contact Feedback Modal */}
-      {modalState.isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="contact-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        >
-          {/* Backdrop */}
+      {modalState.isOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="fixed inset-0 bg-[#060818]/80 backdrop-blur-sm animate-in fade-in duration-200"
-            onClick={closeModal}
-          />
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="contact-modal-title"
+            className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]"
+          >
+            {/* Backdrop */}
+            <div
+              className="fixed inset-0 bg-[#060818]/80 backdrop-blur-sm animate-in fade-in duration-200"
+              onClick={closeModal}
+            />
 
-          {/* Modal Container */}
-          <div className="relative w-full max-w-md bg-[#0F1426] border border-white/20 rounded-3xl p-6 sm:p-7 shadow-2xl z-10 space-y-5 animate-in zoom-in-95 duration-200 text-white">
+            {/* Modal Container */}
+            <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#0F1426] border border-white/20 rounded-3xl p-5 sm:p-7 shadow-2xl z-10 space-y-5 animate-in zoom-in-95 duration-200 text-white">
             {/* Header */}
             <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
               <div className="flex items-center gap-3">
@@ -243,8 +246,9 @@ export default function OpponentWhatsAppButton({
               )}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 }
