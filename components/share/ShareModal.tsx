@@ -12,22 +12,67 @@ import {
   Globe,
   X,
   ExternalLink,
+  Image as ImageIcon,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { isKnockoutRoundName, type BracketOverview } from '@/services/bracketService';
+import { BracketImageShareModal } from '@/components/tournament/BracketImageShareModal';
 
 interface ShareModalProps {
   isOpen: boolean;
   onClose: () => void;
   tournamentId: string;
   tournamentName: string;
+  hasBracket?: boolean;
+  bracket?: BracketOverview | null;
+  onRequestBracket?: () => Promise<BracketOverview | null>;
 }
 
-export function ShareModal({ isOpen, onClose, tournamentId, tournamentName }: ShareModalProps) {
+export function ShareModal({
+  isOpen,
+  onClose,
+  tournamentId,
+  tournamentName,
+  hasBracket = false,
+  bracket = null,
+  onRequestBracket,
+}: ShareModalProps) {
   const [copied, setCopied] = useState(false);
+  const [loadingBracket, setLoadingBracket] = useState(false);
+  const [fetchedBracket, setFetchedBracket] = useState<BracketOverview | null>(null);
+  const [isBracketImageOpen, setIsBracketImageOpen] = useState(false);
+  const [bracketNotice, setBracketNotice] = useState<string | null>(null);
   const qrRef = useRef<HTMLDivElement>(null);
+
+  const activeBracket = bracket || fetchedBracket;
+
+  const handleOpenBracketImage = async () => {
+    setBracketNotice(null);
+    let targetBracket = activeBracket;
+    if (!targetBracket && onRequestBracket) {
+      setLoadingBracket(true);
+      try {
+        targetBracket = await onRequestBracket();
+        setFetchedBracket(targetBracket);
+      } finally {
+        setLoadingBracket(false);
+      }
+    }
+
+    const hasKnockoutRounds =
+      targetBracket?.rounds?.some((r) => isKnockoutRoundName(r.name)) ?? false;
+
+    if (!targetBracket || !hasKnockoutRounds || targetBracket.status === 'Not Generated') {
+      setBracketNotice('Playoff bracket fixtures have not been generated yet.');
+      return;
+    }
+
+    setIsBracketImageOpen(true);
+  };
 
   useEffect(() => {
     if (!isOpen) {
@@ -229,6 +274,46 @@ export function ShareModal({ isOpen, onClose, tournamentId, tournamentName }: Sh
           </div>
         </Card>
 
+        {/* Playoff Bracket Image Export */}
+        {hasBracket && (
+          <div className="rounded-2xl border border-[#3434FF]/25 bg-[#08088F]/5 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-black text-[#08088F] uppercase tracking-wider">
+                  Playoff Bracket Poster
+                </p>
+                <p className="text-[11px] text-slate-600 font-medium">
+                  Export full symmetrical knockout tree as an HD PNG image.
+                </p>
+              </div>
+              <Badge className="bg-[#08088F] text-[#FFFF00] font-black text-[9px] uppercase border-0 shrink-0">
+                IMAGE
+              </Badge>
+            </div>
+
+            <Button
+              type="button"
+              size="sm"
+              disabled={loadingBracket}
+              onClick={handleOpenBracketImage}
+              className="w-full h-9 text-xs font-black gap-2 bg-[#08088F] hover:bg-[#1212B8] text-[#FFFF00] rounded-xl shadow-xs justify-center"
+            >
+              {loadingBracket ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ImageIcon className="h-3.5 w-3.5" />
+              )}
+              <span>{loadingBracket ? 'Loading Bracket...' : 'Share Playoff Bracket Image'}</span>
+            </Button>
+
+            {bracketNotice && (
+              <p className="text-[11px] font-semibold text-amber-700 text-center">
+                {bracketNotice}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Public Access Note */}
         <div className="flex items-center justify-between px-3 py-2 bg-emerald-50/70 border border-emerald-200 rounded-xl text-[11px] text-emerald-950 font-semibold">
           <span className="flex items-center gap-1.5">
@@ -246,6 +331,12 @@ export function ShareModal({ isOpen, onClose, tournamentId, tournamentName }: Sh
           </a>
         </div>
       </div>
+
+      <BracketImageShareModal
+        isOpen={isBracketImageOpen}
+        onClose={() => setIsBracketImageOpen(false)}
+        bracket={activeBracket}
+      />
     </div>,
     document.body
   );

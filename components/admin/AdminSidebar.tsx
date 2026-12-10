@@ -23,6 +23,7 @@ import {
   BarChart3,
   ShieldAlert,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
@@ -52,6 +53,7 @@ const navSections: NavSection[] = [
       { label: 'Matches', href: '/admin/matches', icon: Swords },
       { label: '1 VS 1 Arena', href: '/admin/one-vs-one', icon: Flame },
       { label: 'Financial Control', href: '/admin/finance', icon: BarChart3 },
+      { label: 'UPI Circle', href: '/admin/upi-circle', icon: RefreshCw },
       { label: 'Player Control', href: '/admin/users', icon: ShieldAlert },
       { label: 'Prize Payouts', href: '/admin/payouts', icon: Landmark },
       { label: 'Wallet & Deposits', href: '/admin/wallet', icon: Wallet },
@@ -100,12 +102,21 @@ export default function AdminSidebar({
       }
 
       if (adminRole === 'admin') {
-        const filteredItems = section.items.filter((item) => item.href !== '/admin/finance');
+        const filteredItems = section.items.filter(
+          (item) => item.href !== '/admin/finance' && item.href !== '/admin/upi-circle'
+        );
         return { ...section, items: filteredItems };
       }
 
       if (adminRole === 'finance_admin') {
-        const allowedHrefs = ['/admin/dashboard', '/admin/finance', '/admin/users', '/admin/payouts', '/admin/wallet'];
+        const allowedHrefs = [
+          '/admin/dashboard',
+          '/admin/finance',
+          '/admin/upi-circle',
+          '/admin/users',
+          '/admin/payouts',
+          '/admin/wallet',
+        ];
         const filteredItems = section.items.filter((item) => allowedHrefs.includes(item.href));
         return { ...section, items: filteredItems };
       }

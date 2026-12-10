@@ -184,7 +184,7 @@ export function SwipeableTabContainer({
   return (
     <div
       {...swipeHandlers}
-      className={cn('relative w-full touch-pan-y', className)}
+      className={cn('relative w-full touch-auto', className)}
       role="tabpanel"
       id={`tabpanel-${activeTab}`}
       aria-labelledby={`tab-${activeTab}`}

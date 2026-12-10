@@ -21,7 +21,12 @@ import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
 import { uploadPaymentProof } from '@/lib/cloudinary/payment-proof';
 import { validateRedemptionAmountInr } from '@/lib/wallet/redemption';
 import { checkUserCapabilityAllowed } from '@/services/userRestrictionService';
-import { PaymentMethodType, PayoutStatus, WalletPaymentSettings, WalletDepositRecord } from '@/types/wallet';
+import {
+  createOrResumeCustomerPaymentSession,
+  getActiveUpiAvailability,
+} from '@/services/upiCircleService';
+import { PaymentMethodType, PayoutStatus, WalletPaymentSettings } from '@/types/wallet';
+import type { UpiPaymentSession } from '@/types/upiCircle';
 
 export interface ActionResult<T = any> {
   success: boolean;
@@ -339,6 +344,7 @@ export async function submitWalletDepositAction(formData: FormData): Promise<Act
     const amountInrStr = formData.get('amountInr') as string;
     const utrReference = formData.get('utrReference') as string;
     const playerNotes = (formData.get('playerNotes') as string) || '';
+    const sessionId = ((formData.get('sessionId') as string) || '').trim() || undefined;
     const file = formData.get('screenshot') as File | null;
 
     if (!amountInrStr) {
@@ -397,6 +403,7 @@ export async function submitWalletDepositAction(formData: FormData): Promise<Act
       proofImagePath: cloudinaryPublicId,   // Store Cloudinary public_id in existing column
       proofCloudinaryPublicId: cloudinaryPublicId,
       playerNotes,
+      sessionId,
     });
 
     if (!depositRes.success) {
@@ -409,6 +416,7 @@ export async function submitWalletDepositAction(formData: FormData): Promise<Act
 
     revalidatePath('/dashboard/wallet');
     revalidatePath('/admin/wallet');
+    revalidatePath('/admin/upi-circle');
 
     return {
       success: true,
@@ -520,7 +528,14 @@ export async function uploadAdminQrCodeAction(formData: FormData): Promise<Actio
 export async function adminApproveDepositAction(params: {
   depositId: string;
   adminNotes?: string;
-}): Promise<ActionResult<{ newBalancePaise?: number; transactionRef?: string }>> {
+}): Promise<
+  ActionResult<{
+    newBalancePaise?: number;
+    transactionRef?: string;
+    rotationTriggered?: boolean;
+    rotationEventId?: string | null;
+  }>
+> {
   try {
     const { user: adminUser } = await requireFinancialAdmin();
     const res = await adminApproveDeposit({
@@ -534,6 +549,7 @@ export async function adminApproveDepositAction(params: {
     }
 
     revalidatePath('/admin/wallet');
+    revalidatePath('/admin/upi-circle');
     revalidatePath('/dashboard/wallet');
     return { success: true, data: res };
   } catch (err: any) {
@@ -561,10 +577,57 @@ export async function adminRejectDepositAction(params: {
     }
 
     revalidatePath('/admin/wallet');
+    revalidatePath('/admin/upi-circle');
     revalidatePath('/dashboard/wallet');
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to reject deposit request' };
+  }
+}
+
+/**
+ * Customer payment session creation / resumption for Add Money modal.
+ */
+export async function createUpiDepositSessionAction(
+  amountInr?: number
+): Promise<ActionResult<{ session: UpiPaymentSession; resumed?: boolean }>> {
+  try {
+    const { user } = await getAuthenticatedUser();
+    if (!user) {
+      return { success: false, code: 'AUTH_REQUIRED', error: 'Authentication required. Please sign in.' };
+    }
+
+    const cap = await checkUserCapabilityAllowed(user.id, 'deposit', { isPaidOperation: true });
+    if (!cap.allowed) {
+      return { success: false, code: cap.code, error: cap.reason || 'Deposits are currently disabled.' };
+    }
+
+    const res = await createOrResumeCustomerPaymentSession(user.id, amountInr);
+    if (!res.success || !res.session) {
+      return { success: false, code: res.code, error: res.error || 'Payment QR unavailable.' };
+    }
+
+    return { success: true, data: { session: res.session, resumed: res.resumed } };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to assign payment session.' };
+  }
+}
+
+/**
+ * Checks global UPI availability & active QR info safely for authenticated users.
+ */
+export async function getActiveUpiAvailabilityAction(): Promise<
+  ActionResult<Awaited<ReturnType<typeof getActiveUpiAvailability>>>
+> {
+  try {
+    const { user } = await getAuthenticatedUser();
+    if (!user) {
+      return { success: false, code: 'AUTH_REQUIRED', error: 'Authentication required.' };
+    }
+    const info = await getActiveUpiAvailability();
+    return { success: true, data: info };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to check UPI availability.' };
   }
 }
 

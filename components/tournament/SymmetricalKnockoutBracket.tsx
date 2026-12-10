@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   Trophy,
   Medal,
@@ -20,6 +20,8 @@ import {
   Check,
   RotateCcw,
   Target,
+  Share2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import type { BracketOverview, FullMatchData, RoundWithMatches } from '@/services/bracketService';
 import type { Participant } from '@/types/database';
@@ -28,6 +30,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn, formatDate } from '@/lib/utils';
 import { formatTournamentFormat } from '@/components/tournament/TournamentCard';
+import { BracketImageShareModal } from '@/components/tournament/BracketImageShareModal';
 
 interface SymmetricalKnockoutBracketProps {
   bracket: BracketOverview | null;
@@ -423,6 +426,85 @@ export default function SymmetricalKnockoutBracket({
   const [viewMode, setViewMode] = useState<'tree' | 'list'>('tree');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
   const [hoveredParticipantId, setHoveredParticipantId] = useState<string | null>(null);
+  const [isShareImageOpen, setIsShareImageOpen] = useState(false);
+
+  const treeScrollRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{ isDown: boolean; startX: number; scrollLeft: number; moved: boolean }>({
+    isDown: false,
+    startX: 0,
+    scrollLeft: 0,
+    moved: false,
+  });
+  const [isDraggingCanvas, setIsDraggingCanvas] = useState(false);
+  const [scrollBounds, setScrollBounds] = useState<{ canLeft: boolean; canRight: boolean; overflows: boolean }>({
+    canLeft: false,
+    canRight: false,
+    overflows: false,
+  });
+
+  const updateScrollBounds = useCallback(() => {
+    const el = treeScrollRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setScrollBounds({
+      canLeft: el.scrollLeft > 8,
+      canRight: el.scrollLeft < maxScroll - 8,
+      overflows: maxScroll > 8,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (viewMode !== 'tree') return;
+    const raf = requestAnimationFrame(updateScrollBounds);
+    window.addEventListener('resize', updateScrollBounds);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateScrollBounds);
+    };
+  }, [viewMode, bracket, filterStatus, updateScrollBounds]);
+
+  const scrollTreeBy = (delta: number) => {
+    const el = treeScrollRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
+  const scrollTreeToCenter = () => {
+    const el = treeScrollRef.current;
+    if (!el) return;
+    const targetLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
+    el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  };
+
+  const handleTreeMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, [role="button"]')) return;
+    const el = treeScrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth + 2) return;
+    dragStateRef.current = {
+      isDown: true,
+      startX: e.clientX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+    setIsDraggingCanvas(true);
+  };
+
+  const handleTreeMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    const el = treeScrollRef.current;
+    if (!drag.isDown || !el) return;
+    const dx = e.clientX - drag.startX;
+    if (Math.abs(dx) > 4) drag.moved = true;
+    el.scrollLeft = drag.scrollLeft - dx;
+  };
+
+  const endTreeDrag = () => {
+    if (!dragStateRef.current.isDown) return;
+    dragStateRef.current.isDown = false;
+    setIsDraggingCanvas(false);
+  };
 
   // Defense-in-Depth Filtering: Ensure SymmetricalKnockoutBracket ONLY operates on Knockout Playoff rounds.
   // Strictly excludes Matchday 1..N, Group Stage, and League rounds.
@@ -534,7 +616,10 @@ export default function SymmetricalKnockoutBracket({
         </div>
 
         {/* Progress Stages Bar */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+        <div
+          data-swipe-ignore="true"
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 touch-auto overscroll-x-contain"
+        >
           {rounds.map((r, idx) => {
             const isRoundComplete = r.matches.every((m) => m.status === 'completed' || m.status === 'walkover');
             const isCurrentStage = r.round_number === currentActiveRoundNumber;
@@ -621,7 +706,7 @@ export default function SymmetricalKnockoutBracket({
         </div>
 
         {/* View Mode & Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {hoveredParticipantId && (
             <Button
               variant="outline"
@@ -633,6 +718,16 @@ export default function SymmetricalKnockoutBracket({
               <span>Clear Path Highlight</span>
             </Button>
           )}
+
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setIsShareImageOpen(true)}
+            className="h-8 px-3 text-xs font-black gap-1.5 rounded-xl bg-[#FFFF00] hover:bg-[#FFFF00]/90 text-[#08088F] border border-amber-300 shadow-xs"
+          >
+            <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+            <span>Share Bracket Image</span>
+          </Button>
 
           <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
             <button
@@ -659,8 +754,70 @@ export default function SymmetricalKnockoutBracket({
 
       {/* 3. SYMMETRICAL BRACKET CANVAS (DESKTOP & TABLET) */}
       {viewMode === 'tree' ? (
-        <div className="relative w-full overflow-x-auto no-scrollbar rounded-3xl border border-white/20 bg-[#1010C5] p-6 sm:p-8 shadow-2xl">
-          <div className="flex items-center justify-center min-w-max gap-8 sm:gap-12 py-4">
+        <div
+          data-swipe-ignore="true"
+          className="rounded-3xl border border-white/20 bg-[#1010C5] shadow-2xl overflow-hidden"
+        >
+          {/* Quick Horizontal Pan Controls */}
+          {scrollBounds.overflows && (
+            <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-2.5 bg-[#0A0A8F]/80 border-b border-white/15 text-white flex-wrap">
+              <span className="text-[11px] font-bold text-[#D9DCFF] flex items-center gap-1.5">
+                <Swords className="h-3.5 w-3.5 text-[#FFFF00] shrink-0" />
+                <span>Swipe or scroll horizontally to explore both bracket wings</span>
+              </span>
+
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Scroll bracket left"
+                  onClick={() => scrollTreeBy(-320)}
+                  disabled={!scrollBounds.canLeft}
+                  className="h-7 px-2.5 text-[11px] font-black rounded-lg bg-white/10 hover:bg-white/20 text-white disabled:opacity-40 gap-1"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Left</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={scrollTreeToCenter}
+                  className="h-7 px-2.5 text-[11px] font-black rounded-lg bg-[#FFFF00] hover:bg-[#FFFF00]/90 text-[#08088F] gap-1"
+                >
+                  <Trophy className="h-3 w-3" />
+                  <span>Center Final</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Scroll bracket right"
+                  onClick={() => scrollTreeBy(320)}
+                  disabled={!scrollBounds.canRight}
+                  className="h-7 px-2.5 text-[11px] font-black rounded-lg bg-white/10 hover:bg-white/20 text-white disabled:opacity-40 gap-1"
+                >
+                  <span className="hidden sm:inline">Right</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <div
+            ref={treeScrollRef}
+            data-swipe-ignore="true"
+            onScroll={updateScrollBounds}
+            onMouseDown={handleTreeMouseDown}
+            onMouseMove={handleTreeMouseMove}
+            onMouseUp={endTreeDrag}
+            onMouseLeave={endTreeDrag}
+            className={cn(
+              'relative w-full overflow-x-auto touch-auto overscroll-x-contain p-4 sm:p-8 select-none sm:select-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-[#08088F]/60 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#FFFF00]/60 hover:[&::-webkit-scrollbar-thumb]:bg-[#FFFF00]',
+              scrollBounds.overflows && (isDraggingCanvas ? 'cursor-grabbing' : 'cursor-grab')
+            )}
+          >
+            <div className="flex items-center w-max mx-auto gap-8 sm:gap-12 py-4">
             {/* LEFT WING: R16 -> QF -> SF */}
             <div className="flex items-center gap-8 sm:gap-10">
               {prelimRounds.map((round) => {
@@ -804,6 +961,7 @@ export default function SymmetricalKnockoutBracket({
               })}
             </div>
           </div>
+          </div>
         </div>
       ) : (
         /* Round List Fallback View */
@@ -856,6 +1014,12 @@ export default function SymmetricalKnockoutBracket({
           )}
         </div>
       )}
+
+      <BracketImageShareModal
+        isOpen={isShareImageOpen}
+        onClose={() => setIsShareImageOpen(false)}
+        bracket={bracket}
+      />
     </div>
   );
 }

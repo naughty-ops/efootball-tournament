@@ -2103,21 +2103,22 @@ export const DEFAULT_WALLET_PAYMENT_SETTINGS: WalletPaymentSettings = {
 export async function getWalletPaymentSettings(customClient?: any): Promise<WalletPaymentSettings> {
   try {
     const client = await getPlayerClient(customClient);
-    const { data, error } = await (client.from('site_settings') as any)
-      .select('value')
-      .eq('key', 'wallet_payment_settings')
-      .maybeSingle();
+    const [settingsRes, activeUpiRes] = await Promise.all([
+      (client.from('site_settings') as any)
+        .select('value')
+        .eq('key', 'wallet_payment_settings')
+        .maybeSingle(),
+      (client.rpc as any)('get_active_upi_account').catch(() => ({ data: null, error: null })),
+    ]);
 
-    if (error || !data || !data.value) {
-      return DEFAULT_WALLET_PAYMENT_SETTINGS;
-    }
+    const val = settingsRes?.data?.value || {};
+    const activeUpi = activeUpiRes?.data?.has_active_account ? activeUpiRes.data.account : null;
 
-    const val = data.value;
     return {
-      upiQrImageUrl: val.upi_qr_image_url || '',
-      upiId: val.upi_id || DEFAULT_WALLET_PAYMENT_SETTINGS.upiId,
-      upiPhoneNumber: val.upi_phone_number || DEFAULT_WALLET_PAYMENT_SETTINGS.upiPhoneNumber,
-      accountHolderName: val.account_holder_name || DEFAULT_WALLET_PAYMENT_SETTINGS.accountHolderName,
+      upiQrImageUrl: activeUpi?.qr_code_url ?? val.upi_qr_image_url ?? '',
+      upiId: activeUpi?.upi_id || val.upi_id || DEFAULT_WALLET_PAYMENT_SETTINGS.upiId,
+      upiPhoneNumber: activeUpi?.phone_number || val.upi_phone_number || DEFAULT_WALLET_PAYMENT_SETTINGS.upiPhoneNumber,
+      accountHolderName: activeUpi?.account_holder_name || val.account_holder_name || DEFAULT_WALLET_PAYMENT_SETTINGS.accountHolderName,
       instructions: val.instructions || DEFAULT_WALLET_PAYMENT_SETTINGS.instructions,
       minDepositInr: Number(val.min_deposit_inr || 10),
       maxDepositInr: Number(val.max_deposit_inr || 2000),
@@ -2178,7 +2179,16 @@ export async function createWalletDepositRequest(params: {
   proofImagePath: string;
   proofCloudinaryPublicId?: string;
   playerNotes?: string;
-}): Promise<{ success: boolean; error?: string; code?: string; depositId?: string; depositRef?: string }> {
+  sessionId?: string;
+}): Promise<{
+  success: boolean;
+  error?: string;
+  code?: string;
+  depositId?: string;
+  depositRef?: string;
+  assignedUpiId?: string;
+  assignedAccountName?: string;
+}> {
   try {
     // ── Pre-flight validation (client side, before hitting the DB) ──────────
     const adminClient = await getAdminOrAuthClient();
@@ -2247,9 +2257,22 @@ export async function createWalletDepositRequest(params: {
       rpcClient = adminClient;
     }
 
-    const { data: rpcResult, error: rpcError } = await (rpcClient.rpc as any)(
-      'submit_wallet_deposit_request',
-      {
+    let rpcRes = await (rpcClient.rpc as any)('submit_wallet_deposit_request', {
+      p_user_id: params.userId,
+      p_wallet_id: wallet.id,
+      p_amount_inr: amt,
+      p_amount_paise: Number(amountPaise),
+      p_deposit_reference: depositRef,
+      p_utr_reference: cleanUtr,
+      p_proof_image_path: params.proofImagePath.trim(),
+      p_proof_cloudinary_public_id: params.proofCloudinaryPublicId ?? null,
+      p_player_notes: params.playerNotes?.trim() ?? null,
+      p_session_id: params.sessionId ?? null,
+    });
+
+    // Backward-compatible fallback if live DB has not yet applied 10-arg RPC overload
+    if (rpcRes.error && /function public\.submit_wallet_deposit_request/i.test(rpcRes.error.message || '')) {
+      rpcRes = await (rpcClient.rpc as any)('submit_wallet_deposit_request', {
         p_user_id: params.userId,
         p_wallet_id: wallet.id,
         p_amount_inr: amt,
@@ -2259,8 +2282,10 @@ export async function createWalletDepositRequest(params: {
         p_proof_image_path: params.proofImagePath.trim(),
         p_proof_cloudinary_public_id: params.proofCloudinaryPublicId ?? null,
         p_player_notes: params.playerNotes?.trim() ?? null,
-      }
-    );
+      });
+    }
+
+    const { data: rpcResult, error: rpcError } = rpcRes;
 
     if (rpcError) {
       // Network / PostgREST error (not a business-logic rejection from the function)
@@ -2273,7 +2298,15 @@ export async function createWalletDepositRequest(params: {
     }
 
     // rpcResult is the jsonb returned by the function
-    const result = rpcResult as { success: boolean; code?: string; error?: string; deposit_id?: string; deposit_reference?: string };
+    const result = rpcResult as {
+      success: boolean;
+      code?: string;
+      error?: string;
+      deposit_id?: string;
+      deposit_reference?: string;
+      assigned_upi_id?: string;
+      assigned_account_name?: string;
+    };
 
     if (!result?.success) {
       return {
@@ -2301,6 +2334,8 @@ export async function createWalletDepositRequest(params: {
       success: true,
       depositId: result.deposit_id,
       depositRef: result.deposit_reference,
+      assignedUpiId: result.assigned_upi_id,
+      assignedAccountName: result.assigned_account_name,
     };
   } catch (err: any) {
     return { success: false, code: 'UNEXPECTED', error: err.message || 'Error submitting deposit request' };
@@ -2380,6 +2415,14 @@ export async function getPlayerWalletDeposits(
           reviewedBy: row.reviewed_by,
           reviewedAt: row.reviewed_at,
           approvedAt: row.approved_at,
+          upiAccountId: row.upi_account_id || null,
+          sessionId: row.session_id || null,
+          assignedUpiId: row.assigned_upi_id || null,
+          assignedAccountName: row.assigned_account_name || null,
+          assignedHolderName: row.assigned_holder_name || null,
+          assignedQrUrl: row.assigned_qr_url || null,
+          assignedAccountCode: row.assigned_account_code || null,
+          expiresAt: row.expires_at || null,
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         };
@@ -2510,6 +2553,14 @@ export async function getAdminWalletDeposits(options?: {
           reviewedBy: row.reviewed_by,
           reviewedAt: row.reviewed_at,
           approvedAt: row.approved_at,
+          upiAccountId: row.upi_account_id || null,
+          sessionId: row.session_id || null,
+          assignedUpiId: row.assigned_upi_id || null,
+          assignedAccountName: row.assigned_account_name || null,
+          assignedHolderName: row.assigned_holder_name || null,
+          assignedQrUrl: row.assigned_qr_url || null,
+          assignedAccountCode: row.assigned_account_code || null,
+          expiresAt: row.expires_at || null,
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         };
@@ -2532,7 +2583,14 @@ export async function adminApproveDeposit(params: {
   adminUserId?: string;
   adminId?: string;
   adminNotes?: string;
-}): Promise<{ success: boolean; error?: string; newBalancePaise?: number; transactionRef?: string }> {
+}): Promise<{
+  success: boolean;
+  error?: string;
+  newBalancePaise?: number;
+  transactionRef?: string;
+  rotationTriggered?: boolean;
+  rotationEventId?: string | null;
+}> {
   try {
     const adminId = params.adminUserId || params.adminId;
     if (!adminId) {
@@ -2572,6 +2630,8 @@ export async function adminApproveDeposit(params: {
       success: true,
       newBalancePaise: data.new_balance_paise,
       transactionRef: data.transaction_ref,
+      rotationTriggered: Boolean(data.rotation_triggered),
+      rotationEventId: data.rotation_event_id || null,
     };
   } catch (err: any) {
     return { success: false, error: err.message || 'Error approving deposit' };

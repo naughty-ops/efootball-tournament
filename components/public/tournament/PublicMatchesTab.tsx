@@ -258,7 +258,10 @@ export default function PublicMatchesTab({ rounds, groupStage }: PublicMatchesTa
                   {isTournamentCompleted ? '🏆 Final Table' : `Top ${groupStage.qualifiersPerGroup} Qualify`}
                 </span>
               </div>
-              <div className="w-full overflow-x-auto no-scrollbar pt-1">
+              <div
+                data-swipe-ignore="true"
+                className="w-full overflow-x-auto no-scrollbar pt-1 touch-auto overscroll-x-contain"
+              >
                 <table className="w-full min-w-[540px] text-xs">
                   <thead>
                     <tr className="border-b border-white/20 bg-[#0A0A7A]">

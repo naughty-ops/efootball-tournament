@@ -676,6 +676,17 @@ export default function PublicTournamentClientView({
         onClose={() => setIsShareModalOpen(false)}
         tournamentId={tournamentId}
         tournamentName={tournament.name}
+        hasBracket={showBracket}
+        bracket={bracket}
+        onRequestBracket={async () => {
+          if (bracket) return bracket;
+          const bRes = await getPublicBracket(tournamentId).catch(() => null);
+          if (bRes) {
+            setBracket(bRes);
+            loadedTabsRef.current.add('bracket');
+          }
+          return bRes;
+        }}
       />
     </div>
   );

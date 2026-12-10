@@ -2,6 +2,7 @@
 
 import React, { useState, useTransition } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import {
   Wallet,
   CheckCircle2,
@@ -85,6 +86,13 @@ export default function AdminWalletDesk({
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [isUploadingQr, setIsUploadingQr] = useState(false);
   const [copiedUtr, setCopiedUtr] = useState<string | null>(null);
+  const [rotationNotice, setRotationNotice] = useState<string | null>(null);
+
+  const utrFrequency = new Map<string, number>();
+  for (const d of deposits) {
+    const k = (d.utrReference || '').trim().toUpperCase();
+    utrFrequency.set(k, (utrFrequency.get(k) || 0) + 1);
+  }
 
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -143,6 +151,9 @@ export default function AdminWalletDesk({
 
       setApprovingDeposit(null);
       setAdminNotes('');
+      if (res.data?.rotationTriggered) {
+        setRotationNotice('QR capacity reached (17/17)! Automatically rotated to the next eligible UPI account.');
+      }
       router.refresh();
     });
   };
@@ -286,8 +297,25 @@ export default function AdminWalletDesk({
             <QrCode className="h-4 w-4" />
             <span>QR & UPI Settings</span>
           </button>
+
+          <Link
+            href="/admin/upi-circle"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-black uppercase tracking-wider bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/30 hover:bg-[#00E676]/25 transition-all"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>UPI Circle</span>
+          </Link>
         </div>
       </div>
+
+      {rotationNotice && (
+        <div className="p-3.5 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/40 text-[#00E676] text-xs font-bold flex items-center justify-between gap-2">
+          <span>{rotationNotice}</span>
+          <button onClick={() => setRotationNotice(null)} className="text-white/70 hover:text-white cursor-pointer">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* TAB 1: DEPOSITS VERIFICATION QUEUE */}
       {activeTab === 'deposits' && (
@@ -446,7 +474,7 @@ export default function AdminWalletDesk({
                       <tr className="border-b border-white/10 bg-[#060645]/50 text-white/60 text-[10px] uppercase font-black tracking-wider">
                         <th className="py-3 px-4">Deposit Ref & Date</th>
                         <th className="py-3 px-4">Player Details</th>
-                        <th className="py-3 px-4">Amount</th>
+                        <th className="py-3 px-4">Amount & UPI</th>
                         <th className="py-3 px-4">UTR Reference</th>
                         <th className="py-3 px-4">Proof Receipt</th>
                         <th className="py-3 px-4">Status</th>
@@ -486,14 +514,19 @@ export default function AdminWalletDesk({
                               </span>
                             </td>
 
-                            {/* Amount */}
+                            {/* Amount & Assigned UPI */}
                             <td className="py-3.5 px-4">
                               <span className="text-sm font-black text-white font-display block">
                                 ₹{dep.amountInr.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                               </span>
-                              <span className="text-[10px] text-[#00E676] font-bold uppercase">
-                                {dep.paymentMethod}
+                              <span className="text-[10px] text-[#00E676] font-bold uppercase block">
+                                {dep.assignedAccountName || dep.paymentMethod}
                               </span>
+                              {dep.assignedUpiId && (
+                                <span className="text-[10px] font-mono text-white/50 block truncate max-w-[140px]">
+                                  {dep.assignedUpiId}
+                                </span>
+                              )}
                             </td>
 
                             {/* UTR */}
@@ -514,6 +547,11 @@ export default function AdminWalletDesk({
                                   )}
                                 </button>
                               </div>
+                              {(utrFrequency.get((dep.utrReference || '').trim().toUpperCase()) || 0) > 1 && (
+                                <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-red-500/20 text-red-300 border border-red-400/30">
+                                  Duplicate UTR Warning
+                                </span>
+                              )}
                             </td>
 
                             {/* Proof Screenshot */}
@@ -868,6 +906,16 @@ export default function AdminWalletDesk({
                 <span className="text-white/50">Player Name:</span>
                 <span className="font-bold">{approvingDeposit.userName || 'Player'}</span>
               </div>
+              <div className="flex justify-between">
+                <span className="text-white/50">Assigned QR:</span>
+                <span className="font-bold text-[#FFFF00]">{approvingDeposit.assignedAccountName || 'Default Desk'}</span>
+              </div>
+              {approvingDeposit.assignedUpiId && (
+                <div className="flex justify-between">
+                  <span className="text-white/50">Assigned UPI ID:</span>
+                  <span className="font-mono text-white/80">{approvingDeposit.assignedUpiId}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-white/50">UTR Reference:</span>
                 <span className="font-mono font-bold text-[#FFFF00]">

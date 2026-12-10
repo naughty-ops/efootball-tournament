@@ -22,7 +22,10 @@ function StandingsTable({
   isPureLeague?: boolean;
 }) {
   return (
-    <div className="w-full overflow-x-auto no-scrollbar">
+    <div
+      data-swipe-ignore="true"
+      className="w-full overflow-x-auto no-scrollbar touch-auto overscroll-x-contain"
+    >
       <table className="w-full min-w-[560px] text-xs">
         <thead>
           <tr className="border-b border-white/20 bg-[#0A0A7A]">

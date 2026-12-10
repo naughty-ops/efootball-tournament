@@ -36,6 +36,7 @@ export type WalletDepositStatus =
   | 'under_review'
   | 'approved'
   | 'rejected'
+  | 'expired'
   | 'cancelled';
 
 export type PaymentMethodType = 'bank_account' | 'upi';
@@ -71,6 +72,14 @@ export interface WalletDepositRecord {
   reviewedByName?: string | null;
   reviewedAt?: string | null;
   approvedAt?: string | null;
+  upiAccountId?: string | null;
+  sessionId?: string | null;
+  assignedUpiId?: string | null;
+  assignedAccountName?: string | null;
+  assignedHolderName?: string | null;
+  assignedQrUrl?: string | null;
+  assignedAccountCode?: string | null;
+  expiresAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

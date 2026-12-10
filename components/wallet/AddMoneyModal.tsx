@@ -25,9 +25,13 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { submitWalletDepositAction } from '@/app/actions/walletActions';
+import {
+  createUpiDepositSessionAction,
+  submitWalletDepositAction,
+} from '@/app/actions/walletActions';
 import { compressImage } from '@/lib/utils/compressImage';
 import { WalletPaymentSettings } from '@/types/wallet';
+import type { UpiPaymentSession } from '@/types/upiCircle';
 import { QRCodeSVG } from 'qrcode.react';
 
 interface AddMoneyModalProps {
@@ -69,6 +73,9 @@ export default function AddMoneyModal({
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [activeSession, setActiveSession] = useState<UpiPaymentSession | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(false);
+  const [sessionRemainingSec, setSessionRemainingSec] = useState<number>(1200);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const qrSvgRef = useRef<SVGSVGElement>(null);
@@ -95,6 +102,8 @@ export default function AddMoneyModal({
       setFilePreview(null);
       setSubmitError(null);
       setSubmittedDepositRef(null);
+      setActiveSession(null);
+      setSessionRemainingSec(1200);
     } else {
       document.body.style.overflow = '';
     }
@@ -103,7 +112,31 @@ export default function AddMoneyModal({
     };
   }, [isOpen, initialAmount]);
 
+  useEffect(() => {
+    if (!isOpen || step !== 'payment' || !activeSession?.expiresAt) return;
+    const updateTimer = () => {
+      const rem = Math.max(0, Math.floor((new Date(activeSession.expiresAt).getTime() - Date.now()) / 1000));
+      setSessionRemainingSec(rem);
+    };
+    updateTimer();
+    const id = setInterval(updateTimer, 1000);
+    return () => clearInterval(id);
+  }, [isOpen, step, activeSession]);
+
   if (!isOpen || !mounted) return null;
+
+  const effectiveUpiId = activeSession?.assignedUpiId || paymentSettings?.upiId || 'efootball.arena@upi';
+  const effectiveHolderName =
+    activeSession?.assignedHolderName || paymentSettings?.accountHolderName || 'eFootball Arena Financial Desk';
+  const effectivePhone =
+    activeSession?.assignedPhoneNumber !== undefined
+      ? activeSession.assignedPhoneNumber
+      : paymentSettings?.upiPhoneNumber;
+  const effectiveQrUrl =
+    activeSession?.assignedQrUrl !== undefined
+      ? activeSession.assignedQrUrl
+      : paymentSettings?.upiQrImageUrl;
+  const isSessionExpired = Boolean(activeSession?.id) && sessionRemainingSec <= 0;
 
   // Handlers for Amount Selection
   const handleSelectChip = (amt: number) => {
@@ -134,26 +167,44 @@ export default function AddMoneyModal({
     }
   };
 
-  const handleProceedToPayment = () => {
+  const startOrResumeSession = async () => {
     if (!selectedAmount || selectedAmount < minAmt || selectedAmount > maxAmt) {
       setAmountError(`Please select or enter an amount between ₹${minAmt} and ₹${maxAmt}.`);
       return;
     }
     setAmountError(null);
-    setStep('payment');
+    setSubmitError(null);
+    setSessionLoading(true);
+    try {
+      const res = await createUpiDepositSessionAction(selectedAmount);
+      if (!res.success || !res.data?.session) {
+        setAmountError(res.error || 'UPI payment service is temporarily paused. Please try again shortly.');
+        return;
+      }
+      setActiveSession(res.data.session);
+      setStep('payment');
+    } catch (err: any) {
+      setAmountError(err?.message || 'Unable to assign payment session.');
+    } finally {
+      setSessionLoading(false);
+    }
+  };
+
+  const handleProceedToPayment = () => {
+    void startOrResumeSession();
   };
 
   // Copy helpers
   const handleCopyUpi = () => {
-    if (!paymentSettings?.upiId) return;
-    navigator.clipboard.writeText(paymentSettings.upiId);
+    if (!effectiveUpiId) return;
+    navigator.clipboard.writeText(effectiveUpiId);
     setCopiedUpi(true);
     setTimeout(() => setCopiedUpi(false), 2000);
   };
 
   const handleCopyPhone = () => {
-    if (!paymentSettings?.upiPhoneNumber) return;
-    navigator.clipboard.writeText(paymentSettings.upiPhoneNumber);
+    if (!effectivePhone) return;
+    navigator.clipboard.writeText(effectivePhone);
     setCopiedPhone(true);
     setTimeout(() => setCopiedPhone(false), 2000);
   };
@@ -166,9 +217,9 @@ export default function AddMoneyModal({
 
   // QR Download helper
   const handleDownloadQr = () => {
-    if (paymentSettings?.upiQrImageUrl && paymentSettings.upiQrImageUrl.startsWith('http')) {
+    if (effectiveQrUrl && effectiveQrUrl.startsWith('http')) {
       const a = document.createElement('a');
-      a.href = paymentSettings.upiQrImageUrl;
+      a.href = effectiveQrUrl;
       a.download = `efootball_upi_qr_${selectedAmount}.png`;
       a.target = '_blank';
       document.body.appendChild(a);
@@ -248,6 +299,9 @@ export default function AddMoneyModal({
       formData.append('amountInr', selectedAmount.toString());
       formData.append('utrReference', cleanUtr);
       formData.append('playerNotes', playerNotes);
+      if (activeSession?.id) {
+        formData.append('sessionId', activeSession.id);
+      }
       formData.append('screenshot', readyFile);
 
       const res = await submitWalletDepositAction(formData);
@@ -292,8 +346,8 @@ export default function AddMoneyModal({
     }
   };
 
-  const upiIntentString = `upi://pay?pa=${paymentSettings?.upiId || 'efootball.arena@upi'}&pn=${encodeURIComponent(
-    paymentSettings?.accountHolderName || 'eFootball Arena Financial Desk'
+  const upiIntentString = `upi://pay?pa=${effectiveUpiId}&pn=${encodeURIComponent(
+    effectiveHolderName
   )}&am=${selectedAmount}&cu=INR`;
 
   return createPortal(
@@ -474,6 +528,46 @@ export default function AddMoneyModal({
           {/* ======================================================================= */}
           {step === 'payment' && (
             <form id="deposit-submit-form" onSubmit={handleSubmitDeposit} className="space-y-5">
+              {/* Locked Session Banner */}
+              {activeSession && (
+                <div className="p-3 rounded-2xl bg-[#080860] border border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-[#FFFF00] block">
+                      Locked QR Session {activeSession.assignedAccountCode ? `(${activeSession.assignedAccountCode})` : ''}
+                    </span>
+                    <span className="text-[11px] font-mono text-white/80 truncate block">
+                      Ref: {activeSession.depositReference} · {activeSession.assignedAccountName}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-black ${
+                        isSessionExpired
+                          ? 'bg-red-500/20 text-red-300 border border-red-400/40'
+                          : 'bg-[#00E676]/15 text-[#00E676] border border-[#00E676]/30'
+                      }`}
+                    >
+                      {isSessionExpired
+                        ? 'SESSION EXPIRED'
+                        : `${String(Math.floor(sessionRemainingSec / 60)).padStart(2, '0')}:${String(
+                            sessionRemainingSec % 60
+                          ).padStart(2, '0')}`}
+                    </span>
+                    {isSessionExpired && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void startOrResumeSession()}
+                        disabled={sessionLoading}
+                        className="h-7 px-2.5 text-[10px] font-black bg-[#FFFF00] text-[#08088F] rounded-lg cursor-pointer"
+                      >
+                        Refresh QR
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Target Amount Banner */}
               <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-[#00E676]/20 via-[#00C853]/15 to-[#FFFF00]/10 border border-[#00E676]/30 flex items-center justify-between">
                 <div>
@@ -511,10 +605,10 @@ export default function AddMoneyModal({
                   {/* QR Box */}
                   <div className="bg-[#050515]/70 border border-white/15 rounded-2xl p-4 flex flex-col items-center text-center space-y-3">
                     <div className="bg-white p-3 rounded-2xl shadow-xl border border-black/10 inline-block">
-                      {paymentSettings?.upiQrImageUrl ? (
+                      {effectiveQrUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={paymentSettings.upiQrImageUrl}
+                          src={effectiveQrUrl}
                           alt="Official UPI QR Code"
                           className="w-36 h-36 sm:w-40 sm:h-40 aspect-square object-contain"
                         />
@@ -560,7 +654,7 @@ export default function AddMoneyModal({
                           Official UPI ID
                         </div>
                         <div className="text-xs font-mono font-bold text-white truncate">
-                          {paymentSettings?.upiId || 'efootball.arena@upi'}
+                          {effectiveUpiId}
                         </div>
                       </div>
                       <button
@@ -578,14 +672,14 @@ export default function AddMoneyModal({
                     </div>
 
                     {/* UPI Phone Number */}
-                    {paymentSettings?.upiPhoneNumber && (
+                    {effectivePhone && (
                       <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between">
                         <div className="min-w-0 pr-2">
                           <div className="text-[10px] text-white/50 uppercase font-bold tracking-wider">
                             Receiver Phone (GPay / PhonePe)
                           </div>
                           <div className="text-xs font-mono font-bold text-white truncate">
-                            {paymentSettings.upiPhoneNumber}
+                            {effectivePhone}
                           </div>
                         </div>
                         <button
@@ -806,12 +900,21 @@ export default function AddMoneyModal({
               </Button>
               <Button
                 type="button"
-                disabled={!selectedAmount || !!amountError}
+                disabled={!selectedAmount || !!amountError || sessionLoading}
                 onClick={handleProceedToPayment}
                 className="flex-1 bg-[#00E676] hover:bg-[#00C853] text-[#050515] font-black uppercase tracking-wider rounded-xl h-11 px-6 text-xs gap-2 shadow-lg shadow-[#00E676]/20 transition-all cursor-pointer"
               >
-                <span>Proceed to Payment (₹{selectedAmount || 0})</span>
-                <ArrowRight className="h-4 w-4" />
+                {sessionLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Locking Active QR...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Proceed to Payment (₹{selectedAmount || 0})</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
               </Button>
             </>
           )}
@@ -830,7 +933,7 @@ export default function AddMoneyModal({
               <Button
                 type="submit"
                 form="deposit-submit-form"
-                disabled={isSubmitting || !utr.trim() || !file}
+                disabled={isSubmitting || isSessionExpired || !utr.trim() || !file}
                 className="flex-1 bg-[#00E676] hover:bg-[#00C853] text-[#050515] font-black uppercase tracking-wider rounded-xl h-11 px-6 text-xs gap-2 shadow-lg shadow-[#00E676]/25 transition-all cursor-pointer disabled:opacity-50"
               >
                 {isSubmitting ? (

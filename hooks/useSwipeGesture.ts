@@ -11,6 +11,28 @@ export interface UseSwipeGestureOptions {
   disabled?: boolean;
 }
 
+function hasHorizontalScrollAncestor(
+  target: HTMLElement | null,
+  boundary: HTMLElement | null
+): boolean {
+  if (!target || typeof window === 'undefined') return false;
+  let current: HTMLElement | null = target;
+
+  while (current && current !== boundary && current !== document.body) {
+    const style = window.getComputedStyle(current);
+    const overflowX = style.overflowX;
+    if (
+      (overflowX === 'auto' || overflowX === 'scroll') &&
+      current.scrollWidth > current.clientWidth + 2
+    ) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+
+  return false;
+}
+
 export function useSwipeGesture({
   onSwipeLeft,
   onSwipeRight,
@@ -59,13 +81,15 @@ export function useSwipeGesture({
 
       const touch = e.touches[0];
       const target = e.target as HTMLElement | null;
+      const boundary = e.currentTarget as HTMLElement | null;
 
-      // Strictly ignore touches on text inputs, form controls, and explicit swipe-ignore surfaces
+      // Strictly ignore touches on text inputs, form controls, horizontal scroll containers, and explicit swipe-ignore surfaces
       if (
         target &&
-        target.closest(
+        (target.closest(
           'input, textarea, select, [contenteditable="true"], .no-swipe, [data-swipe-ignore="true"]'
-        )
+        ) ||
+          hasHorizontalScrollAncestor(target, boundary))
       ) {
         touchState.current.isIgnored = true;
         return;
