@@ -148,6 +148,44 @@ export async function getOrCreatePlayerWallet(userId: string, customClient?: any
 }
 
 /**
+ * Fetches authoritative live wallet balance & status directly from `player_wallets`,
+ * bypassing the 30s in-memory overview cache and failing loudly on database errors.
+ */
+export async function getPlayerWalletBalanceSnapshot(
+  userId: string,
+  customClient?: any
+): Promise<{
+  availableBalancePaise: number;
+  availableBalanceInr: number;
+  lockedBalancePaise: number;
+  lockedBalanceInr: number;
+  walletStatus: 'active' | 'frozen' | 'suspended';
+}> {
+  const client = await getPlayerClient(customClient);
+  const wallet = await getOrCreatePlayerWallet(userId, client);
+  const { data: walletRow, error } = await (client.from('player_wallets') as any)
+    .select('available_balance_paise, locked_balance_paise, status')
+    .eq('id', wallet.id)
+    .single();
+
+  if (error || !walletRow) {
+    throw new Error(error?.message || 'Unable to verify wallet balance.');
+  }
+
+  const availableBalancePaise = Number(walletRow.available_balance_paise || 0);
+  const lockedBalancePaise = Number(walletRow.locked_balance_paise || 0);
+  const walletStatus = (walletRow.status as 'active' | 'frozen' | 'suspended') || 'active';
+
+  return {
+    availableBalancePaise,
+    availableBalanceInr: paiseToInr(availableBalancePaise),
+    lockedBalancePaise,
+    lockedBalanceInr: paiseToInr(lockedBalancePaise),
+    walletStatus,
+  };
+}
+
+/**
  * Calculates authoritative financial overview figures from the database.
  * Never trusts frontend or client-supplied amounts.
  */

@@ -16,6 +16,7 @@ import {
   adminApproveDeposit,
   adminRejectDeposit,
   getPlayerWalletOverview,
+  getPlayerWalletBalanceSnapshot,
 } from '@/services/walletService';
 import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
 import { uploadPaymentProof } from '@/lib/cloudinary/payment-proof';
@@ -647,15 +648,15 @@ export async function getPlayerWalletBalanceAction(): Promise<ActionResult<{
       return { success: false, error: 'Authentication required. Please sign in.' };
     }
 
-    const overview = await getPlayerWalletOverview(user.id);
+    const snapshot = await getPlayerWalletBalanceSnapshot(user.id);
     return {
       success: true,
       data: {
-        availableBalancePaise: overview.availableBalancePaise,
-        availableBalanceInr: overview.availableBalanceInr,
-        lockedBalancePaise: overview.lockedBalancePaise,
-        lockedBalanceInr: overview.lockedBalanceInr,
-        walletStatus: overview.walletStatus,
+        availableBalancePaise: snapshot.availableBalancePaise,
+        availableBalanceInr: snapshot.availableBalanceInr,
+        lockedBalancePaise: snapshot.lockedBalancePaise,
+        lockedBalanceInr: snapshot.lockedBalanceInr,
+        walletStatus: snapshot.walletStatus,
       },
     };
   } catch (err: any) {

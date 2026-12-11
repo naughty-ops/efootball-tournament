@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { profileUpdateSchema, type ProfileUpdateInput } from '@/lib/validations';
 import { selfRegisterTournament } from '@/services/playerDashboardService';
 import { checkUserCapabilityAllowed } from '@/services/userRestrictionService';
+import { invalidateWalletCache } from '@/services/walletService';
 
 export type ActionResponse = {
   success: boolean;
@@ -49,6 +50,7 @@ export async function registerForTournamentAction(
     });
 
     if (result.success) {
+      invalidateWalletCache(user.id);
       revalidatePath(`/tournaments/${tournamentId}`);
       revalidatePath(`/t/${tournamentId}`);
       revalidatePath('/dashboard');
@@ -112,6 +114,7 @@ export async function cancelRegistrationAction(tournamentId: string): Promise<Ac
       if (!rpcErr && rpcData && typeof rpcData === 'object') {
         const res = rpcData as Record<string, any>;
         if (res.success) {
+          invalidateWalletCache(user.id);
           revalidatePath(`/tournaments/${tournamentId}`);
           revalidatePath(`/t/${tournamentId}`);
           revalidatePath('/dashboard');
@@ -137,45 +140,22 @@ export async function cancelRegistrationAction(tournamentId: string): Promise<Ac
           };
         }
       }
-    } catch {
-      // Fallback to legacy delete if RPC not available
-    }
-
-    // Check tournament status
-    const { data: tourney } = await (supabase.from('tournaments') as any)
-      .select('status')
-      .eq('id', tournamentId)
-      .single();
-
-    if (!tourney || tourney.status !== 'registration') {
+      if (rpcErr) {
+        return {
+          success: false,
+          message: rpcErr.message || 'Failed to cancel registration safely.',
+        };
+      }
+    } catch (err: any) {
       return {
         success: false,
-        message: 'Registrations cannot be cancelled after the tournament begins or closes.',
+        message: err?.message || 'Failed to execute atomic registration cancellation.',
       };
     }
-
-    const { error: delErr } = await (supabase.from('participants') as any)
-      .delete()
-      .eq('tournament_id', tournamentId)
-      .eq('user_id', user.id);
-
-    if (delErr) {
-      return {
-        success: false,
-        message: delErr.message || 'Failed to cancel registration.',
-      };
-    }
-
-    revalidatePath(`/tournaments/${tournamentId}`);
-    revalidatePath(`/t/${tournamentId}`);
-    revalidatePath('/dashboard');
-    revalidatePath('/dashboard/tournaments');
-    revalidatePath('/dashboard/wallet');
-    revalidatePath('/tournaments');
 
     return {
-      success: true,
-      message: 'Registration successfully withdrawn.',
+      success: false,
+      message: 'Registration cancellation service is temporarily unavailable. Please try again.',
     };
   } catch (err: any) {
     console.error('Error in cancelRegistrationAction:', err);
@@ -229,6 +209,26 @@ export async function updatePlayerProfileAction(
     const whatsappChanged = validatedWhatsapp !== currentMeta.whatsapp_number;
     const nowIso = new Date().toISOString();
 
+    let safeAvatarUrl: string | undefined = undefined;
+    if (input.avatarUrl !== undefined && input.avatarUrl !== null && input.avatarUrl.trim() !== '') {
+      const trimmedAvatar = input.avatarUrl.trim();
+      const isSafeRelative = /^\/[a-zA-Z0-9_\-./]+$/.test(trimmedAvatar) && !trimmedAvatar.startsWith('//');
+      let isSafeHttps = false;
+      try {
+        const parsed = new URL(trimmedAvatar);
+        isSafeHttps = parsed.protocol === 'https:';
+      } catch {
+        isSafeHttps = false;
+      }
+      if (!isSafeRelative && !isSafeHttps) {
+        return {
+          success: false,
+          message: 'Invalid avatar URL format.',
+        };
+      }
+      safeAvatarUrl = trimmedAvatar;
+    }
+
     const updatedMetadata = {
       ...currentMeta,
       full_name: validatedName,
@@ -237,7 +237,7 @@ export async function updatePlayerProfileAction(
       efootball_id_verified: true, // eid verified by format
       efootball_verification_status: 'verified',
       whatsapp_number: validatedWhatsapp,
-      ...(input.avatarUrl !== undefined ? { avatar_url: input.avatarUrl } : {}),
+      ...(safeAvatarUrl !== undefined ? { avatar_url: safeAvatarUrl } : {}),
       ...(whatsappChanged ? {
         whatsapp_verified: false,
         whatsapp_verification_status: 'not_submitted',
@@ -269,7 +269,7 @@ export async function updatePlayerProfileAction(
         efootball_id_verified: true,
         efootball_verification_status: 'verified',
         whatsapp_number: validatedWhatsapp,
-        ...(input.avatarUrl !== undefined ? { avatar_url: input.avatarUrl } : {}),
+        ...(safeAvatarUrl !== undefined ? { avatar_url: safeAvatarUrl } : {}),
         ...(input.avatarId !== undefined ? { avatar_id: input.avatarId } : {}),
         ...(whatsappChanged ? {
           whatsapp_verified: false,

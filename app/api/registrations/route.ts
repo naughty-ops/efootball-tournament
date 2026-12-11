@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { checkRateLimitAsync, getClientIp, RATE_LIMIT_RULES, createRateLimitErrorResponse } from '@/lib/rateLimit';
 import { selfRegisterTournament } from '@/services/playerDashboardService';
+import { checkUserCapabilityAllowed } from '@/services/userRestrictionService';
+import { invalidateWalletCache } from '@/services/walletService';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -59,7 +61,20 @@ export async function POST(request: NextRequest) {
 
     const { tournamentId, rulesAccepted, accessCode } = parseResult.data;
 
-    // 4. Perform direct tournament registration
+    // 4. Verify tournament capability and perform wallet-only tournament registration
+    const { data: tourneyInfo } = await (supabase.from('tournaments') as any)
+      .select('is_paid, entry_fee_paise')
+      .eq('id', tournamentId)
+      .maybeSingle();
+    const isPaidTourney = Boolean(tourneyInfo?.is_paid && Number(tourneyInfo?.entry_fee_paise || 0) > 0);
+    const cap = await checkUserCapabilityAllowed(user.id, 'tournament', { isPaidOperation: isPaidTourney });
+    if (!cap.allowed) {
+      return NextResponse.json(
+        { error: cap.reason || 'Tournament registration is currently restricted.', code: cap.code },
+        { status: 403 }
+      );
+    }
+
     const result = await selfRegisterTournament(supabase, user.id, tournamentId, {
       rulesAccepted: rulesAccepted ?? true,
       accessCode,
@@ -67,9 +82,17 @@ export async function POST(request: NextRequest) {
 
     if (!result.success) {
       const msg = result.message || 'Registration failed.';
-      const status = msg.includes('already registered') || msg.includes('full') ? 409 : 400;
-      return NextResponse.json({ error: msg }, { status });
+      const status =
+        result.code === 'ALREADY_REGISTERED' ||
+        result.code === 'CAPACITY_FULL' ||
+        msg.includes('already registered') ||
+        msg.includes('full')
+          ? 409
+          : 400;
+      return NextResponse.json({ error: msg, code: result.code }, { status });
     }
+
+    invalidateWalletCache(user.id);
 
     return NextResponse.json({
       success: true,
@@ -81,6 +104,8 @@ export async function POST(request: NextRequest) {
       amountPaise: result.amountPaise,
       entryFeeINR: result.entryFeeINR,
       currency: result.currency,
+      paymentMethod: result.paymentMethod,
+      balanceAfterInr: result.balanceAfterInr,
     });
   } catch (error: unknown) {
     console.error('Registration API error:', error);

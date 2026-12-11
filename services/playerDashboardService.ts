@@ -1142,8 +1142,45 @@ export interface SelfRegisterResult {
   availableBalanceInr?: number;
 }
 
+export function normalizeTournamentRegistrationResult(res: Record<string, any>): SelfRegisterResult {
+  const success = Boolean(res.success);
+  const isPaid = Boolean(res.is_paid);
+  const code = res.code as string | undefined;
+
+  let message = res.message || (success ? 'Registration successful! Your wallet has been charged.' : 'Registration failed.');
+  if (success && isPaid) {
+    message = 'Registration successful! Your wallet has been charged.';
+  } else if (!success) {
+    if (code === 'INSUFFICIENT_WALLET_BALANCE') {
+      message = 'Insufficient wallet balance. Please add funds.';
+    } else if (code === 'ALREADY_REGISTERED') {
+      message = 'You are already registered for this tournament.';
+    } else if (code === 'REGISTRATION_CLOSED' || code === 'REGISTRATION_DEADLINE_PASSED') {
+      message = 'Tournament registration is currently closed.';
+    }
+  }
+
+  return {
+    success,
+    message,
+    participantId: res.participant_id || undefined,
+    isPaid: res.is_paid,
+    registrationId: res.registration_id,
+    status: res.status || (success ? 'confirmed' : undefined),
+    amountPaise: res.amount_paise,
+    entryFeeINR: res.entry_fee_inr,
+    currency: res.currency || 'INR',
+    code,
+    paymentMethod: res.payment_method,
+    balanceAfterInr: res.balance_after_inr,
+    shortfallInr: res.shortfall_inr,
+    availableBalanceInr: res.available_balance_inr,
+  };
+}
+
 /**
- * Perform self-registration for an open tournament (Wallet-powered atomic debit or Free)
+ * Perform self-registration for an open tournament (Wallet-powered atomic debit or Free).
+ * Never falls back to WhatsApp manual payments, UPI QR, or external payment gateways.
  */
 export async function selfRegisterTournament(
   supabase: AnySupabaseClient,
@@ -1151,69 +1188,73 @@ export async function selfRegisterTournament(
   tournamentId: string,
   options?: { rulesAccepted?: boolean; accessCode?: string }
 ): Promise<SelfRegisterResult> {
-  // 0. Primary Fast Path: Attempt atomic wallet-powered registration RPC
-  try {
-    const { data: rpcData, error: rpcErr } = await (supabase.rpc as any)(
-      'register_tournament_with_wallet',
-      {
-        p_tournament_id: tournamentId,
-        p_user_id: userId,
-        p_rules_accepted: options?.rulesAccepted ?? true,
-        p_access_code: options?.accessCode || null,
-      }
-    );
+  // 0. Primary Atomic Path: Wallet-only registration RPC
+  if (typeof (supabase as any)?.rpc === 'function') {
+    try {
+      const { data: rpcData, error: rpcErr } = await (supabase.rpc as any)(
+        'register_tournament_with_wallet',
+        {
+          p_tournament_id: tournamentId,
+          p_user_id: userId,
+          p_rules_accepted: options?.rulesAccepted ?? true,
+          p_access_code: options?.accessCode || null,
+        }
+      );
 
-    if (!rpcErr && rpcData && typeof rpcData === 'object') {
-      const res = rpcData as Record<string, any>;
+      if (!rpcErr && rpcData && typeof rpcData === 'object') {
+        return normalizeTournamentRegistrationResult(rpcData as Record<string, any>);
+      }
+
+      if (rpcErr) {
+        const msg = String(rpcErr.message || '');
+        const isMissingFn = rpcErr.code === '42883' || rpcErr.code === 'PGRST202' || /could not find the function/i.test(msg);
+        if (!isMissingFn) {
+          return {
+            success: false,
+            message: msg || 'Registration could not be completed. Please try again.',
+          };
+        }
+      }
+    } catch (err: any) {
       return {
-        success: Boolean(res.success),
-        message: res.message || (res.success ? 'Registration completed.' : 'Registration failed.'),
-        participantId: res.participant_id || undefined,
-        isPaid: res.is_paid,
-        registrationId: res.registration_id,
-        status: res.status || (res.success ? 'confirmed' : undefined),
-        amountPaise: res.amount_paise,
-        entryFeeINR: res.entry_fee_inr,
-        currency: res.currency || 'INR',
-        code: res.code,
-        paymentMethod: res.payment_method,
-        balanceAfterInr: res.balance_after_inr,
-        shortfallInr: res.shortfall_inr,
-        availableBalanceInr: res.available_balance_inr,
+        success: false,
+        message: err?.message || 'Registration service unavailable. Please try again.',
       };
     }
-  } catch {
-    // Stored procedure not available; try legacy RPC
-  }
 
-  // Fallback: Legacy atomic registration RPC
-  try {
-    const { data: rpcData, error: rpcErr } = await (supabase.rpc as any)(
-      'register_player_for_tournament',
-      {
-        p_tournament_id: tournamentId,
-        p_user_id: userId,
-        p_rules_accepted: options?.rulesAccepted ?? true,
-        p_access_code: options?.accessCode || null,
+    // Fallback ONLY for test mocks where primary wallet RPC is absent:
+    // Paid tournaments still MUST NOT use legacy WhatsApp manual or direct inserts.
+    try {
+      const { data: rpcData, error: rpcErr } = await (supabase.rpc as any)(
+        'register_player_for_tournament',
+        {
+          p_tournament_id: tournamentId,
+          p_user_id: userId,
+          p_rules_accepted: options?.rulesAccepted ?? true,
+          p_access_code: options?.accessCode || null,
+        }
+      );
+
+      if (!rpcErr && rpcData && typeof rpcData === 'object') {
+        return normalizeTournamentRegistrationResult(rpcData as Record<string, any>);
       }
-    );
 
-    if (!rpcErr && rpcData && typeof rpcData === 'object') {
-      const res = rpcData as Record<string, any>;
+      if (rpcErr) {
+        const msg = String(rpcErr.message || '');
+        const isMissingFn = rpcErr.code === '42883' || rpcErr.code === 'PGRST202' || /could not find the function/i.test(msg);
+        if (!isMissingFn) {
+          return {
+            success: false,
+            message: msg || 'Tournament registration failed.',
+          };
+        }
+      }
+    } catch (err: any) {
       return {
-        success: Boolean(res.success),
-        message: res.message || (res.success ? 'Registration completed.' : 'Registration failed.'),
-        participantId: res.participant_id || undefined,
-        isPaid: res.is_paid,
-        registrationId: res.registration_id,
-        status: res.status,
-        amountPaise: res.amount_paise,
-        entryFeeINR: res.entry_fee_inr,
-        currency: res.currency,
+        success: false,
+        message: err?.message || 'Tournament registration service error.',
       };
     }
-  } catch {
-    // Database RPC not yet migrated in current environment; fallback to robust client-orchestrated flow
   }
 
   // 1. Fetch user profile
@@ -1278,7 +1319,8 @@ export async function selfRegisterTournament(
   if (tourney.status !== 'registration') {
     return {
       success: false,
-      message: `Tournament registration is closed (current status: ${tourney.status}).`,
+      code: 'REGISTRATION_CLOSED',
+      message: 'Tournament registration is currently closed.',
     };
   }
 
@@ -1294,13 +1336,21 @@ export async function selfRegisterTournament(
 
   const currentCount = count || 0;
   if (currentCount >= (tourney.max_participants || 32)) {
-    return { success: false, message: 'Tournament capacity is full. No more slots available.' };
+    return {
+      success: false,
+      code: 'CAPACITY_FULL',
+      message: 'Tournament capacity is full. No more slots available.',
+    };
   }
 
   // 4. Verify user is not already registered in participants
   const { isRegistered } = await checkUserTournamentRegistration(supabase, userId, tournamentId);
   if (isRegistered) {
-    return { success: false, message: 'You are already registered for this tournament.' };
+    return {
+      success: false,
+      code: 'ALREADY_REGISTERED',
+      message: 'You are already registered for this tournament.',
+    };
   }
 
   // 5. Verify no participant in this tournament has the same eFootball ID
@@ -1317,74 +1367,12 @@ export async function selfRegisterTournament(
 
   const isPaidTournament = Boolean(tourney.is_paid && (tourney.entry_fee_paise || 0) > 0);
 
-  // --------------------------------------------------------------------------
-  // BRANCH A: PAID TOURNAMENT (Manual WhatsApp Payment Request)
-  // --------------------------------------------------------------------------
+  // Paid tournaments must ONLY deduct via atomic wallet RPC — never manual/WhatsApp/UPI fallback
   if (isPaidTournament) {
-    // Check if an active registration already exists
-    const { data: existingReg } = await (supabase.from('tournament_registrations') as any)
-      .select('*')
-      .eq('tournament_id', tournamentId)
-      .eq('user_id', userId)
-      .in('status', ['pending_payment', 'payment_submitted', 'under_verification', 'approved', 'confirmed'])
-      .maybeSingle();
-
-    if (existingReg) {
-      if (existingReg.status === 'approved' || existingReg.status === 'confirmed') {
-        return {
-          success: true,
-          message: 'You are already registered and confirmed for this tournament.',
-          participantId: existingReg.participant_id,
-          isPaid: true,
-          registrationId: existingReg.id,
-          status: existingReg.status,
-        };
-      }
-      return {
-        success: true,
-        message: 'You have an active registration request for this tournament.',
-        isPaid: true,
-        registrationId: existingReg.id,
-        status: existingReg.status,
-        amountPaise: existingReg.amount_paise,
-        entryFeeINR: Math.round((existingReg.amount_paise || 0) / 100),
-        currency: existingReg.currency || 'INR',
-      };
-    }
-
-    // Create a new pending registration request
-    const { data: newReg, error: regErr } = await (supabase.from('tournament_registrations') as any)
-      .insert({
-        tournament_id: tournamentId,
-        user_id: userId,
-        status: 'pending_payment',
-        amount_paise: tourney.entry_fee_paise,
-        currency: tourney.currency || 'INR',
-        payment_method: 'whatsapp_manual',
-        terms_accepted: true,
-        terms_accepted_at: new Date().toISOString(),
-        rules_version: '1.0',
-      })
-      .select('id, amount_paise, currency, status')
-      .single();
-
-    if (regErr || !newReg) {
-      console.error('Error creating registration request:', regErr);
-      return {
-        success: false,
-        message: regErr?.message || 'Failed to create payment registration request.',
-      };
-    }
-
     return {
-      success: true,
-      message: 'Registration request created. Please complete payment via WhatsApp to confirm your slot.',
-      isPaid: true,
-      registrationId: newReg.id,
-      status: 'pending_payment',
-      amountPaise: newReg.amount_paise,
-      entryFeeINR: Math.round((newReg.amount_paise || 0) / 100),
-      currency: newReg.currency || 'INR',
+      success: false,
+      code: 'WALLET_RPC_UNAVAILABLE',
+      message: 'Wallet registration service is currently unavailable. Please try again shortly.',
     };
   }
 

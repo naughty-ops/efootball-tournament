@@ -16,14 +16,9 @@ import {
   ArrowRight,
   Clock,
   ShieldAlert,
-  MessageSquare,
-  Copy,
-  Check,
   Wallet,
-  PlusCircle,
   RefreshCw,
   AlertTriangle,
-  ArrowDownRight,
   ShieldCheck,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -31,16 +26,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/client';
 import { registerForTournamentAction, cancelRegistrationAction } from '@/app/actions/playerActions';
-import { getPlayerWalletBalanceAction, getWalletPaymentSettingsAction } from '@/app/actions/walletActions';
-import { cancelRegistrationRequestAction } from '@/app/actions/paymentRegistrationActions';
-import { getManualPaymentSettings, DEFAULT_MANUAL_PAYMENT_SETTINGS } from '@/services/paymentSettingsService';
-import { generateWhatsAppPaymentLink, generateWhatsAppPaymentMessageText } from '@/lib/whatsappPayment';
+import { getPlayerWalletBalanceAction } from '@/app/actions/walletActions';
 import { playConnecting } from '@/src/lib/sounds/sound-manager';
 import { calculatePrizeSplit } from '@/lib/utils';
-import AddMoneyModal from '@/components/wallet/AddMoneyModal';
 import type { TournamentWithStats } from '@/services/tournamentService';
-import type { ManualPaymentSettings, RegistrationStatus } from '@/types/database';
-import type { WalletPaymentSettings } from '@/types/wallet';
+import type { RegistrationStatus } from '@/types/database';
 
 interface TournamentRegistrationCardProps {
   tournament: TournamentWithStats;
@@ -75,12 +65,9 @@ export function TournamentRegistrationCard({
 
   // Wallet State
   const [walletData, setWalletData] = useState<PlayerWalletData | null>(null);
-  const [walletSettings, setWalletSettings] = useState<WalletPaymentSettings | null>(null);
+  const [walletLoadError, setWalletLoadError] = useState<string | null>(null);
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [isRefreshingBalance, setIsRefreshingBalance] = useState(false);
-
-  // Settings & WhatsApp Fallback
-  const [paymentSettings, setPaymentSettings] = useState<ManualPaymentSettings>(DEFAULT_MANUAL_PAYMENT_SETTINGS);
 
   // Action States
   const [isRegistering, setIsRegistering] = useState(false);
@@ -89,9 +76,7 @@ export function TournamentRegistrationCard({
 
   // Modals
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
-  const [addFundsModalOpen, setAddFundsModalOpen] = useState(false);
   const [withdrawModalOpen, setWithdrawModalOpen] = useState(false);
-  const [copiedMessage, setCopiedMessage] = useState(false);
 
   // Tournament Derived Values
   const isRegistrationOpen = tournament.status === 'registration';
@@ -105,28 +90,34 @@ export function TournamentRegistrationCard({
   const entryFeeINR = Math.round(entryFeePaise / 100);
   const prizeSplit = calculatePrizeSplit(tournament);
 
-  // Financial Calculations
-  const availableWalletInr = walletData?.availableBalanceInr ?? 0;
-  const hasSufficientBalance = availableWalletInr >= entryFeeINR;
-  const balanceShortfallInr = Math.max(0, entryFeeINR - availableWalletInr);
-  const balanceAfterRegistrationInr = Math.max(0, availableWalletInr - entryFeeINR);
+  // Financial Calculations (exact paise comparison)
+  const availableWalletPaise = walletData?.availableBalancePaise ?? 0;
+  const availableWalletInr = walletData?.availableBalanceInr ?? availableWalletPaise / 100;
+  const hasSufficientBalance = walletData !== null && availableWalletPaise >= entryFeePaise;
+  const balanceShortfallInr = Math.max(0, (entryFeePaise - availableWalletPaise) / 100);
+  const balanceAfterRegistrationInr = Math.max(0, (availableWalletPaise - entryFeePaise) / 100);
 
   // Refresh wallet balance
   const refreshWalletBalance = useCallback(async () => {
     setIsRefreshingBalance(true);
+    setWalletLoadError(null);
     try {
       const balanceRes = await getPlayerWalletBalanceAction();
       if (balanceRes.success && balanceRes.data) {
         setWalletData(balanceRes.data);
+        setWalletLoadError(null);
+      } else {
+        setWalletLoadError(balanceRes.error || 'Unable to verify wallet balance.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error refreshing wallet balance:', err);
+      setWalletLoadError(err?.message || 'Unable to verify wallet balance.');
     } finally {
       setIsRefreshingBalance(false);
     }
   }, []);
 
-  // Check user session, registration status, wallet balance & settings
+  // Check user session, registration status & wallet balance
   const checkAuthAndRegistration = useCallback(async () => {
     try {
       const supabase = createClient();
@@ -139,9 +130,10 @@ export function TournamentRegistrationCard({
 
       setCurrentUser(user);
       setLoadingWallet(true);
+      setWalletLoadError(null);
 
-      // Fetch user profile, participant, registration, wallet, and settings in parallel
-      const [profileRes, partRes, regRes, settingsData, walletRes, walletSetRes] = await Promise.all([
+      // Fetch user profile, participant, registration, and authoritative wallet balance in parallel
+      const [profileRes, partRes, regRes, walletRes] = await Promise.all([
         supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
         supabase
           .from('participants')
@@ -157,16 +149,17 @@ export function TournamentRegistrationCard({
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle(),
-        getManualPaymentSettings(supabase),
         getPlayerWalletBalanceAction(),
-        getWalletPaymentSettingsAction(),
       ]);
 
       if (profileRes.data) setUserProfile(profileRes.data);
-      if (settingsData) setPaymentSettings(settingsData);
       if (partRes.data) setParticipantRecord(partRes.data);
-      if (walletRes.success && walletRes.data) setWalletData(walletRes.data);
-      if (walletSetRes.success && walletSetRes.data) setWalletSettings(walletSetRes.data);
+      if (walletRes.success && walletRes.data) {
+        setWalletData(walletRes.data);
+        setWalletLoadError(null);
+      } else {
+        setWalletLoadError(walletRes.error || 'Unable to verify wallet balance.');
+      }
 
       const isPart = Boolean(partRes.data);
       const reg = (regRes.data as any) || null;
@@ -191,34 +184,13 @@ export function TournamentRegistrationCard({
     userProfile?.whatsapp_verified === true || userProfile?.whatsapp_verification_status === 'verified'
   );
 
-  const handleCopyMessage = async () => {
-    const regId = registrationRecord?.id || '';
-    if (!regId) return;
-    const msg = generateWhatsAppPaymentMessageText({
-      adminWhatsAppNumber: paymentSettings.admin_whatsapp_number || '+919207516227',
-      tournamentName: tournament.name,
-      tournamentId: tournament.id,
-      registrationId: regId,
-      userName: userProfile?.display_name || currentUser?.user_metadata?.full_name || 'Player',
-      efootballId: efootballId || 'Not set',
-      userPhone: userProfile?.whatsapp_number || '',
-      entryFeeINR,
-    });
-    try {
-      await navigator.clipboard.writeText(msg);
-      setCopiedMessage(true);
-      setTimeout(() => setCopiedMessage(false), 2500);
-    } catch {
-      // Fallback
-    }
-  };
-
   /**
    * Wallet-Powered Tournament Registration:
    * - Atomically deducts fee from player_wallets via secure PostgreSQL RPC.
    * - Immediately confirms participant and issues immutable ledger entry.
    */
   const handleRegistration = async () => {
+    if (isRegistering) return;
     setIsRegistering(true);
     setFeedback(null);
     setConfirmModalOpen(false);
@@ -254,7 +226,11 @@ export function TournamentRegistrationCard({
         }
 
         setFeedback({
-          message: res.message || `Congratulations! You are officially registered for ${tournament.name}.`,
+          message:
+            res.message ||
+            (isPaidTournament
+              ? 'Registration successful! Your wallet has been charged.'
+              : `Congratulations! You are officially registered for ${tournament.name}.`),
           type: 'success',
         });
 
@@ -265,17 +241,28 @@ export function TournamentRegistrationCard({
         router.refresh();
       } else {
         if (res.data?.code === 'INSUFFICIENT_WALLET_BALANCE') {
+          await refreshWalletBalance();
           setFeedback({
-            message: res.message || `Insufficient wallet balance. Please add funds to your wallet to register.`,
+            message: 'Insufficient wallet balance. Please add funds.',
             type: 'error',
           });
-          setAddFundsModalOpen(true);
+        } else if (res.data?.code === 'ALREADY_REGISTERED') {
+          setFeedback({
+            message: 'You are already registered for this tournament.',
+            type: 'info',
+          });
+          await checkAuthAndRegistration();
+        } else if (res.data?.code === 'REGISTRATION_CLOSED' || res.data?.code === 'REGISTRATION_DEADLINE_PASSED') {
+          setFeedback({
+            message: 'Tournament registration is currently closed.',
+            type: 'error',
+          });
         } else {
-          setFeedback({ message: res.message || 'Registration failed.', type: 'error' });
+          setFeedback({ message: res.message || 'Registration failed. Please try again.', type: 'error' });
         }
       }
-    } catch {
-      setFeedback({ message: 'A network error occurred. Please try again.', type: 'error' });
+    } catch (err: any) {
+      setFeedback({ message: err?.message || 'An unexpected error occurred. Please try again.', type: 'error' });
     } finally {
       setIsRegistering(false);
     }
@@ -330,30 +317,27 @@ export function TournamentRegistrationCard({
   };
 
   const handleRegisterClick = () => {
-    if (isPaidTournament && !hasSufficientBalance) {
-      setAddFundsModalOpen(true);
-      return;
+    if (isRegistering) return;
+    if (isPaidTournament) {
+      if (loadingWallet) {
+        setFeedback({ message: 'Checking your wallet balance, please wait...', type: 'info' });
+        return;
+      }
+      if (walletLoadError || walletData === null) {
+        setFeedback({ message: 'Unable to verify wallet balance. Please refresh balance and try again.', type: 'error' });
+        return;
+      }
+      if (!hasSufficientBalance) {
+        setFeedback({ message: 'Insufficient wallet balance. Please add funds.', type: 'error' });
+        return;
+      }
     }
+    setFeedback(null);
     setConfirmModalOpen(true);
   };
 
   const loginRedirectUrl = `/auth/login?next=${encodeURIComponent(pathname || `/tournaments/${tournament.id}`)}`;
   const regStatus = registrationRecord?.status as RegistrationStatus | undefined;
-  const isWalletPaid = registrationRecord?.payment_method === 'wallet' || Boolean(isPaidTournament && isRegistered);
-
-  // Fallback WhatsApp Link
-  const activeWhatsAppUrl = registrationRecord?.id
-    ? generateWhatsAppPaymentLink({
-        adminWhatsAppNumber: paymentSettings.admin_whatsapp_number || '+919207516227',
-        tournamentName: tournament.name,
-        tournamentId: tournament.id,
-        registrationId: registrationRecord.id,
-        userName: userProfile?.display_name || currentUser?.user_metadata?.full_name || 'Player',
-        efootballId: efootballId || 'Not set',
-        userPhone: userProfile?.whatsapp_number || '',
-        entryFeeINR,
-      })
-    : null;
 
   return (
     <>
@@ -466,19 +450,27 @@ export function TournamentRegistrationCard({
                     <RefreshCw className={`h-3 w-3 ${isRefreshingBalance ? 'animate-spin text-[#FFFF00]' : ''}`} />
                   </button>
                 </div>
-                <div className="flex items-baseline gap-2 mt-0.5">
-                  <span className="text-lg font-black text-white font-mono">
-                    ₹{availableWalletInr.toFixed(2)}
-                  </span>
-                  <span className="text-[11px] text-[#D9DCFF]/70">INR</span>
-                  {hasSufficientBalance ? (
-                    <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[9px] font-black px-2 py-0 rounded-full">
-                      Sufficient Funds
-                    </Badge>
+                <div className="flex items-baseline gap-2 mt-0.5 flex-wrap">
+                  {loadingWallet ? (
+                    <span className="text-xs font-semibold text-[#D9DCFF]">Checking wallet balance...</span>
+                  ) : walletLoadError ? (
+                    <span className="text-xs font-bold text-rose-300">{walletLoadError}</span>
                   ) : (
-                    <Badge className="bg-amber-500/20 text-amber-300 border border-amber-400/40 text-[9px] font-black px-2 py-0 rounded-full">
-                      Short by ₹{balanceShortfallInr.toFixed(2)}
-                    </Badge>
+                    <>
+                      <span className="text-lg font-black text-white font-mono">
+                        ₹{availableWalletInr.toFixed(2)}
+                      </span>
+                      <span className="text-[11px] text-[#D9DCFF]/70">INR</span>
+                      {hasSufficientBalance ? (
+                        <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[9px] font-black px-2 py-0 rounded-full">
+                          Sufficient Funds
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-amber-500/20 text-amber-300 border border-amber-400/40 text-[9px] font-black px-2 py-0 rounded-full">
+                          Short by ₹{balanceShortfallInr.toFixed(2)}
+                        </Badge>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -486,21 +478,12 @@ export function TournamentRegistrationCard({
 
             <div className="flex items-center gap-2 self-start sm:self-center">
               <Button
-                type="button"
-                size="sm"
-                onClick={() => setAddFundsModalOpen(true)}
-                className="bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs rounded-full h-8 px-4 gap-1.5 shadow-md cursor-pointer uppercase tracking-wider"
-              >
-                <PlusCircle className="h-3.5 w-3.5" />
-                <span>Add Money</span>
-              </Button>
-              <Button
                 asChild
                 size="sm"
                 variant="outline"
                 className="text-xs font-bold rounded-full h-8 px-3 border-white/30 text-white hover:bg-white/10"
               >
-                <Link href="/dashboard/wallet">Wallet History</Link>
+                <Link href="/dashboard/wallet">Wallet Balance &amp; History</Link>
               </Button>
             </div>
           </div>
@@ -584,40 +567,6 @@ export function TournamentRegistrationCard({
                   className="text-xs font-bold rounded-full h-10 px-4 border-rose-400/40 text-rose-300 hover:bg-rose-500/20 hover:text-white cursor-pointer transition-all"
                 >
                   {isCancelling ? 'Processing...' : isPaidTournament ? 'Withdraw & Refund Entry Fee' : 'Withdraw Registration'}
-                </Button>
-              )}
-            </div>
-          </div>
-        ) : regStatus === 'pending_payment' || regStatus === 'payment_submitted' ? (
-          /* State 2: Legacy Registration Pending — WhatsApp Communication */
-          <div className="p-5 rounded-3xl bg-[#1010C5] border border-[#FFFF00]/50 space-y-3">
-            <div className="flex items-center gap-2 text-[#FFFF00] font-black text-sm">
-              <MessageSquare className="h-5 w-5 text-[#FFFF00]" />
-              <span>Pending Manual Payment Request</span>
-            </div>
-            <p className="text-xs text-[#D9DCFF] leading-relaxed">
-              You have an active registration request. You can also pay directly using your in-app wallet balance for instant confirmation!
-            </p>
-            <div className="pt-2 flex flex-wrap items-center gap-2 sm:gap-3">
-              <Button
-                onClick={handleRegisterClick}
-                disabled={isRegistering}
-                className="bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] text-xs font-black rounded-full min-h-[44px] h-11 px-5 shadow-lg gap-2 cursor-pointer uppercase tracking-wider"
-              >
-                <Wallet className="h-4 w-4" />
-                <span>Pay from Wallet Now (Instant)</span>
-              </Button>
-              {activeWhatsAppUrl && (
-                <Button
-                  asChild
-                  size="sm"
-                  variant="outline"
-                  className="text-xs font-bold rounded-full min-h-[44px] h-11 px-4 border-white/40 text-white hover:bg-white/10 gap-1.5 cursor-pointer"
-                >
-                  <a href={activeWhatsAppUrl} target="_blank" rel="noopener noreferrer">
-                    <MessageSquare className="h-4 w-4" />
-                    <span>Open WhatsApp</span>
-                  </a>
                 </Button>
               )}
             </div>
@@ -717,33 +666,23 @@ export function TournamentRegistrationCard({
               </div>
 
               {isPaidTournament ? (
-                hasSufficientBalance ? (
-                  <Button
-                    onClick={handleRegisterClick}
-                    disabled={isRegistering}
-                    className="bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs rounded-full h-11 px-6 shadow-xl gap-2 shrink-0 uppercase tracking-wider cursor-pointer"
-                  >
-                    {isRegistering ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Deducting Fee...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Wallet className="h-4 w-4" />
-                        <span>Pay ₹{entryFeeINR} & Join</span>
-                      </>
-                    )}
-                  </Button>
-                ) : (
-                  <Button
-                    onClick={() => setAddFundsModalOpen(true)}
-                    className="bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs rounded-full h-11 px-6 shadow-xl gap-2 shrink-0 uppercase tracking-wider cursor-pointer"
-                  >
-                    <PlusCircle className="h-4 w-4" />
-                    <span>Add ₹{balanceShortfallInr.toFixed(0)} to Wallet</span>
-                  </Button>
-                )
+                <Button
+                  onClick={handleRegisterClick}
+                  disabled={isRegistering || loadingWallet}
+                  className="bg-[#FFFF00] hover:bg-yellow-300 text-[#08088F] font-black text-xs rounded-full h-11 px-6 shadow-xl gap-2 shrink-0 uppercase tracking-wider cursor-pointer disabled:opacity-60"
+                >
+                  {isRegistering ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Deducting Fee...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wallet className="h-4 w-4" />
+                      <span>Pay ₹{entryFeeINR} &amp; Join</span>
+                    </>
+                  )}
+                </Button>
               ) : (
                 <Button
                   onClick={handleRegisterClick}
@@ -949,24 +888,6 @@ export function TournamentRegistrationCard({
             document.body
           )}
 
-        {/* Add Money Modal (Top-Up Directly with Shortfall Pre-filled) */}
-        {walletSettings && (
-          <AddMoneyModal
-            isOpen={addFundsModalOpen}
-            onClose={() => setAddFundsModalOpen(false)}
-            currentAvailableInr={availableWalletInr}
-            paymentSettings={walletSettings}
-            initialAmount={balanceShortfallInr > 0 ? Math.max(10, Math.ceil(balanceShortfallInr)) : 100}
-            onDepositSuccess={() => {
-              setAddFundsModalOpen(false);
-              refreshWalletBalance();
-              setFeedback({
-                message: 'Deposit request submitted! Once approved by admin, your balance will update and you can register.',
-                type: 'info',
-              });
-            }}
-          />
-        )}
       </Card>
     </>
   );
