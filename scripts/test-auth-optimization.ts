@@ -11,10 +11,16 @@ if (typeof process.loadEnvFile === 'function') {
 import { updateSession } from '../lib/supabase/proxy';
 import { NextRequest } from 'next/server';
 
-function createMockRequest(url: string, cookies: Record<string, string> = {}) {
+function createMockRequest(
+  url: string,
+  cookies: Record<string, string> = {},
+  options: { method?: string; headers?: Record<string, string> } = {}
+) {
   const req = new NextRequest(new URL(url, 'http://localhost:3000'), {
+    method: options.method || 'GET',
     headers: {
       'x-forwarded-for': '127.0.0.1',
+      ...(options.headers || {}),
     },
   });
   for (const [key, val] of Object.entries(cookies)) {
@@ -66,40 +72,75 @@ async function runAuthTests() {
     resLoginAnon.status === 200
   );
 
-  // 3. Anonymous visit to protected /admin (no cookies)
+  // 3. Anonymous visit to protected /admin (no cookies -> 404 stealth rewrite)
   const reqAdminAnon = createMockRequest('http://localhost:3000/admin/dashboard');
   const resAdminAnon = await updateSession(reqAdminAnon);
   assert(
-    'Anonymous visit to /admin is immediately redirected to /login',
-    resAdminAnon.status === 307 && resAdminAnon.headers.get('location')?.endsWith('/login') === true
+    'Anonymous visit to /admin rewrites to /_not-found (404) with security headers',
+    resAdminAnon.status === 404 && resAdminAnon.headers.get('X-Frame-Options') === 'DENY',
+    `Status: ${resAdminAnon.status}`
   );
 
-  // 4. Anonymous visit to protected /dashboard (no cookies)
+  // 4. Anonymous visit to protected /dashboard (no cookies -> /auth/login?next=...)
   const reqDashAnon = createMockRequest('http://localhost:3000/dashboard');
   const resDashAnon = await updateSession(reqDashAnon);
   assert(
-    'Anonymous visit to /dashboard is immediately redirected to /login',
-    resDashAnon.status === 307 && resDashAnon.headers.get('location')?.endsWith('/login') === true
+    'Anonymous visit to /dashboard redirects to /auth/login?next=/dashboard',
+    resDashAnon.status === 307 &&
+      new URL(resDashAnon.headers.get('location') || '', 'http://localhost:3000').pathname === '/auth/login' &&
+      new URL(resDashAnon.headers.get('location') || '', 'http://localhost:3000').searchParams.get('next') === '/dashboard',
+    `Status: ${resDashAnon.status}, Location: ${resDashAnon.headers.get('location')}`
   );
 
-  // 5. Tampered/fake auth cookie visit to /admin (MUST NOT BE TRUSTED)
+  // 5. Tampered/fake auth cookie visit to /admin (MUST NOT BE TRUSTED -> /login?next=...)
   const reqAdminTampered = createMockRequest('http://localhost:3000/admin/dashboard', {
     'sb-cqgbeafenavkeirwsxbg-auth-token': 'fake-invalid-token-tampered',
   });
   const resAdminTampered = await updateSession(reqAdminTampered);
   assert(
-    'Tampered auth cookie on /admin fails server validation and redirects to /login',
-    resAdminTampered.status === 307 && resAdminTampered.headers.get('location')?.endsWith('/login') === true
+    'Tampered auth cookie on /admin fails server validation and redirects to /login?next=/admin/dashboard',
+    resAdminTampered.status === 307 &&
+      new URL(resAdminTampered.headers.get('location') || '', 'http://localhost:3000').pathname === '/login' &&
+      new URL(resAdminTampered.headers.get('location') || '', 'http://localhost:3000').searchParams.get('next') === '/admin/dashboard',
+    `Status: ${resAdminTampered.status}, Location: ${resAdminTampered.headers.get('location')}`
   );
 
-  // 6. Tampered auth cookie on /dashboard (MUST NOT BE TRUSTED)
+  // 6. Tampered auth cookie on /dashboard (MUST NOT BE TRUSTED -> /auth/login?next=...)
   const reqDashTampered = createMockRequest('http://localhost:3000/dashboard', {
     'sb-cqgbeafenavkeirwsxbg-auth-token': 'fake-invalid-token-tampered',
   });
   const resDashTampered = await updateSession(reqDashTampered);
   assert(
-    'Tampered auth cookie on /dashboard fails server validation and redirects to /login',
-    resDashTampered.status === 307 && resDashTampered.headers.get('location')?.endsWith('/login') === true
+    'Tampered auth cookie on /dashboard fails server validation and redirects to /auth/login?next=/dashboard',
+    resDashTampered.status === 307 &&
+      new URL(resDashTampered.headers.get('location') || '', 'http://localhost:3000').pathname === '/auth/login' &&
+      new URL(resDashTampered.headers.get('location') || '', 'http://localhost:3000').searchParams.get('next') === '/dashboard',
+    `Status: ${resDashTampered.status}, Location: ${resDashTampered.headers.get('location')}`
+  );
+
+  // 7. Unauthenticated next-action POST to /dashboard/matches fails closed with 401 JSON
+  const reqActionAnon = createMockRequest('http://localhost:3000/dashboard/matches', {}, {
+    method: 'POST',
+    headers: { 'next-action': 'test-action-id' },
+  });
+  const resActionAnon = await updateSession(reqActionAnon);
+  assert(
+    'Unauthenticated next-action POST on /dashboard/matches fails closed with 401 JSON',
+    resActionAnon.status === 401,
+    `Status: ${resActionAnon.status}`
+  );
+
+  // 8. Tampered auth cookie next-action POST to /dashboard/matches fails closed with 401 JSON
+  const reqActionTampered = createMockRequest(
+    'http://localhost:3000/dashboard/matches',
+    { 'sb-cqgbeafenavkeirwsxbg-auth-token': 'fake-invalid-token-tampered' },
+    { method: 'POST', headers: { 'next-action': 'test-action-id' } }
+  );
+  const resActionTampered = await updateSession(reqActionTampered);
+  assert(
+    'Tampered cookie next-action POST on /dashboard/matches fails closed with 401 JSON',
+    resActionTampered.status === 401,
+    `Status: ${resActionTampered.status}`
   );
 
   console.log('================================================================');

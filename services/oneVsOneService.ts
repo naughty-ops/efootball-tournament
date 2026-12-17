@@ -161,12 +161,21 @@ export async function getUserActiveOneVsOneMatch(
       queryClient = supabase;
     }
 
-    // 1. Find active match player record
+    // 1. Find active match player record, filtered at DB level to exclude completed/cancelled/expired matches
     const { data: playerRecord, error: playerErr } = await queryClient
       .from('one_vs_one_match_players')
-      .select('match_id, player_position, ready_status, joined_at, ready_at')
+      .select('match_id, player_position, ready_status, joined_at, ready_at, one_vs_one_matches!inner(status)')
       .eq('user_id', userId)
       .eq('is_active', true)
+      .in('one_vs_one_matches.status', [
+        'waiting',
+        'matched',
+        'room_submitted',
+        'ready',
+        'in_progress',
+        'result_submitted',
+        'disputed',
+      ])
       .order('joined_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -383,17 +392,22 @@ export async function getUserOneVsOneMatchHistory(
 
     const { data: playerMatches, error: pErr } = await queryClient
       .from('one_vs_one_match_players')
-      .select('match_id, player_position')
+      .select('match_id, player_position, is_active')
       .eq('user_id', userId)
-      .eq('is_active', false)
       .order('joined_at', { ascending: false })
       .limit(limit * 3);
 
     if (pErr || !playerMatches || playerMatches.length === 0) {
-      return { data: [], error: null };
+      return { data: [], error: pErr ? pErr.message : null };
     }
 
-    const matchIds = playerMatches.map((pm: any) => pm.match_id);
+    const playerMatchMap = new Map<string, any>();
+    playerMatches.forEach((pm: any) => {
+      if (pm?.match_id && !playerMatchMap.has(pm.match_id)) {
+        playerMatchMap.set(pm.match_id, pm);
+      }
+    });
+    const matchIds = Array.from(playerMatchMap.keys());
 
     const { data: matchesData, error: mErr } = await queryClient
       .from('one_vs_one_matches')
@@ -404,6 +418,7 @@ export async function getUserOneVsOneMatchHistory(
       `)
       .in('id', matchIds)
       .in('status', ['completed', 'disputed', 'cancelled', 'expired'])
+      .order('completed_at', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false })
       .limit(limit);
 
@@ -411,15 +426,22 @@ export async function getUserOneVsOneMatchHistory(
       return { data: [], error: mErr.message };
     }
 
-    if (!matchesData || matchesData.length === 0) {
+    // Keep terminal matches unconditionally, and disputed matches only once no longer active in room
+    const filteredMatchesData = (matchesData || []).filter((m: any) => {
+      if (m.status !== 'disputed') return true;
+      const pm = playerMatchMap.get(m.id);
+      return pm ? pm.is_active === false : true;
+    });
+
+    if (filteredMatchesData.length === 0) {
       return { data: [], error: null };
     }
 
-    const resolvedMatchIds = matchesData.map((m: any) => m.id);
+    const resolvedMatchIds = filteredMatchesData.map((m: any) => m.id);
 
     // Generate signed URLs for match result screenshots in history
     await Promise.all(
-      matchesData.map(async (m: any) => {
+      filteredMatchesData.map(async (m: any) => {
         const r = Array.isArray(m.results) ? m.results[0] : m.results;
         if (!r) return;
         if (r.screenshot_url) {
@@ -468,8 +490,8 @@ export async function getUserOneVsOneMatchHistory(
 
     const settlementMap = new Map((settlementsData || []).map((s: any) => [s.match_id, s]));
 
-    const formatted: OneVsOneMatchDetail[] = (matchesData || []).map((m: any) => {
-      const pm = playerMatches.find((p: any) => p.match_id === m.id);
+    const formatted: OneVsOneMatchDetail[] = filteredMatchesData.map((m: any) => {
+      const pm = playerMatchMap.get(m.id);
       const mPlayers = (allPlayers || []).filter((p: any) => p.match_id === m.id);
       const opponentPlayer = mPlayers.find((p: any) => p.user_id !== userId);
 

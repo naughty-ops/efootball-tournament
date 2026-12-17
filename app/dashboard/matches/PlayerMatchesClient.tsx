@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useTransition } from 'react';
+import React, { useState, useMemo, useTransition, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -22,6 +22,10 @@ import {
   Flag,
   FileImage,
   UploadCloud,
+  History,
+  Calendar,
+  Award,
+  Loader2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +34,8 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { SwipeableTabBar, SwipeableTabContainer } from '@/components/ui/SwipeableTabs';
 import type { PlayerMatchItem } from '@/services/playerDashboardService';
+import { isCompletedMatchStatus } from '@/lib/matchClassification';
+import { useRealtimeMatches } from '@/hooks/useRealtimeMatches';
 import OpponentWhatsAppButton from '@/components/dashboard/OpponentWhatsAppButton';
 import ReportMatchIssueModal from '@/components/match/ReportMatchIssueModal';
 import SubmitMatchScoreModal from '@/components/match/SubmitMatchScoreModal';
@@ -37,25 +43,72 @@ import UploadMatchEvidenceModal from '@/components/match/UploadMatchEvidenceModa
 import { usePlayerDashboardTabStore } from '@/lib/stores/useTabStateStore';
 
 interface PlayerMatchesClientProps {
-  initialMatches: PlayerMatchItem[];
+  initialActiveMatches?: PlayerMatchItem[];
+  initialHistoryMatches?: PlayerMatchItem[];
+  initialMatches?: PlayerMatchItem[];
   userDisplayName: string;
   initialError?: string | null;
+  onActiveCountChange?: (count: number) => void;
 }
 
-const TABS = [
-  { key: 'all', label: 'All Matches', icon: Filter },
-  { key: 'upcoming', label: 'Upcoming', icon: Clock },
-  { key: 'live', label: 'Live Now', icon: Flame },
-  { key: 'completed', label: 'Completed', icon: CheckCircle2 },
-] as const;
+type HistoryOutcomeFilter = 'all' | 'win' | 'draw' | 'loss';
+
+function dedupeMatchesById(list: PlayerMatchItem[]): PlayerMatchItem[] {
+  const map = new Map<string, PlayerMatchItem>();
+  list.forEach((item) => {
+    if (item?.id && !map.has(item.id)) {
+      map.set(item.id, item);
+    }
+  });
+  return Array.from(map.values());
+}
+
+function formatCompletionDateTime(iso?: string | null): string {
+  if (!iso) return 'Recently completed';
+  try {
+    return new Date(iso).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Recently completed';
+  }
+}
+
+const EMPTY_MATCHES: PlayerMatchItem[] = [];
 
 export default function PlayerMatchesClient({
-  initialMatches,
+  initialActiveMatches,
+  initialHistoryMatches,
+  initialMatches = EMPTY_MATCHES,
   userDisplayName,
   initialError,
+  onActiveCountChange,
 }: PlayerMatchesClientProps) {
   const router = useRouter();
   const { matchesFilter: selectedTab, setMatchesFilter: setSelectedTab } = usePlayerDashboardTabStore();
+
+  const onActiveCountChangeRef = useRef(onActiveCountChange);
+  useEffect(() => {
+    onActiveCountChangeRef.current = onActiveCountChange;
+  }, [onActiveCountChange]);
+
+  const [activeMatches, setActiveMatches] = useState<PlayerMatchItem[]>(() => {
+    const source = initialActiveMatches ?? initialMatches;
+    return dedupeMatchesById(source.filter((m) => !isCompletedMatchStatus(m.status)));
+  });
+  const [historyMatches, setHistoryMatches] = useState<PlayerMatchItem[]>(() => {
+    const source =
+      initialHistoryMatches ??
+      initialMatches.filter((m) => isCompletedMatchStatus(m.status));
+    return dedupeMatchesById(source.filter((m) => isCompletedMatchStatus(m.status)));
+  });
+  const [historyOutcomeFilter, setHistoryOutcomeFilter] = useState<HistoryOutcomeFilter>('all');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(initialError || null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [disputeModalMatch, setDisputeModalMatch] = useState<PlayerMatchItem | null>(null);
@@ -65,10 +118,153 @@ export default function PlayerMatchesClient({
   const PAGE_SIZE = 10;
 
   const [isTabPending, startTabTransition] = useTransition();
+  const isRefreshingRef = useRef(false);
+  const pendingRefreshRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+  const prevInitialActiveRef = useRef(initialActiveMatches ?? initialMatches);
+  const prevInitialHistoryRef = useRef(initialHistoryMatches);
+  const prevInitialMatchesRef = useRef(initialMatches);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const nextSource = initialActiveMatches ?? initialMatches;
+    if (
+      prevInitialActiveRef.current === nextSource &&
+      prevInitialMatchesRef.current === initialMatches
+    ) {
+      return;
+    }
+    prevInitialActiveRef.current = nextSource;
+    prevInitialMatchesRef.current = initialMatches;
+    const nextActive = dedupeMatchesById(nextSource.filter((m) => !isCompletedMatchStatus(m.status)));
+    setActiveMatches(nextActive);
+    onActiveCountChangeRef.current?.(nextActive.length);
+  }, [initialActiveMatches, initialMatches]);
+
+  useEffect(() => {
+    if (prevInitialHistoryRef.current === initialHistoryMatches) {
+      return;
+    }
+    prevInitialHistoryRef.current = initialHistoryMatches;
+    const source =
+      initialHistoryMatches ??
+      initialMatches.filter((m) => isCompletedMatchStatus(m.status));
+    setHistoryMatches(dedupeMatchesById(source.filter((m) => isCompletedMatchStatus(m.status))));
+  }, [initialHistoryMatches, initialMatches]);
+
+  useEffect(() => {
+    setLoadError(initialError || null);
+  }, [initialError]);
+
+  const refreshMatches = useCallback(async (attempt = 0) => {
+    if (!isMountedRef.current) return;
+    if (isRefreshingRef.current) {
+      pendingRefreshRef.current = true;
+      return;
+    }
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    isRefreshingRef.current = true;
+    setIsRefreshing(true);
+    let shouldRetry = false;
+    try {
+      const response = await fetch('/api/dashboard/matches', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const res = await response.json().catch(() => null);
+      if (!isMountedRef.current) return;
+      if (response.ok && res?.success && res?.data) {
+        const freshActive = dedupeMatchesById(
+          res.data.activeMatches.filter((m: PlayerMatchItem) => !isCompletedMatchStatus(m.status))
+        );
+        const freshHistory = dedupeMatchesById(
+          res.data.historyMatches.filter((m: PlayerMatchItem) => isCompletedMatchStatus(m.status))
+        );
+        setActiveMatches(freshActive);
+        setHistoryMatches(freshHistory);
+        setLoadError(null);
+        onActiveCountChangeRef.current?.(freshActive.length);
+      } else if (response.status >= 500 && attempt < 2) {
+        shouldRetry = true;
+      } else if (res && !res.success && res.error) {
+        setLoadError(res.error);
+      } else if (!response.ok) {
+        setLoadError(`Failed to refresh matches (${response.status}).`);
+      }
+    } catch (err: any) {
+      if (!isMountedRef.current) return;
+      if (attempt < 2) {
+        shouldRetry = true;
+      } else {
+        setLoadError(err?.message || 'Failed to refresh matches.');
+      }
+    } finally {
+      isRefreshingRef.current = false;
+      if (isMountedRef.current) {
+        setIsRefreshing(false);
+      }
+      if (isMountedRef.current && pendingRefreshRef.current) {
+        pendingRefreshRef.current = false;
+        void refreshMatches(0);
+      } else if (isMountedRef.current && shouldRetry) {
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          if (isMountedRef.current) {
+            void refreshMatches(attempt + 1);
+          }
+        }, 1200);
+      }
+    }
+  }, []);
+
+  // Realtime listener: remove completed matches immediately and update Match History
+  const { connectionStatus: realtimeStatus } = useRealtimeMatches((payload) => {
+    const newRow = payload?.new;
+    if (payload?.table === 'matches' && newRow?.id && isCompletedMatchStatus(newRow?.status)) {
+      setActiveMatches((prev) => {
+        const next = prev.filter((m) => m.id !== newRow.id);
+        if (next.length !== prev.length) {
+          onActiveCountChangeRef.current?.(next.length);
+        }
+        return next;
+      });
+    }
+    void refreshMatches();
+  });
+
+  // Also reconcile on tab focus / visibility return so external admin completions update immediately
+  useEffect(() => {
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void refreshMatches();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [refreshMatches]);
 
   const handleTabChange = (tab: string) => {
     startTabTransition(() => {
-      setSelectedTab(tab as 'all' | 'upcoming' | 'completed' | 'live');
+      setSelectedTab(tab as 'active' | 'upcoming' | 'live' | 'history');
       setCurrentPage(1);
     });
   };
@@ -78,64 +274,68 @@ export default function PlayerMatchesClient({
     setCurrentPage(1);
   };
 
-  // Calculate real, data-backed match metrics
+  // Calculate real, data-backed match metrics strictly separating active vs history
   const stats = useMemo(() => {
-    const total = initialMatches.length;
-    const liveCount = initialMatches.filter((m) => m.isLive).length;
-    const completedMatches = initialMatches.filter((m) => {
-      const s = (m.status || '').toLowerCase();
-      return s === 'completed' || s === 'walkover' || s === 'forfeited' || s === 'cancelled';
-    });
-    const completedCount = completedMatches.length;
-    const upcomingCount = initialMatches.filter((m) => {
-      const s = (m.status || '').toLowerCase();
-      return !m.isLive && s !== 'completed' && s !== 'walkover' && s !== 'forfeited' && s !== 'cancelled';
-    }).length;
-    const wins = completedMatches.filter((m) => m.result === 'win').length;
-    const draws = completedMatches.filter((m) => m.result === 'draw').length;
-    const losses = completedMatches.filter((m) => m.result === 'loss').length;
-    const winRate = completedCount > 0 ? Math.round((wins / completedCount) * 100) : 0;
+    const activeCount = activeMatches.length;
+    const liveCount = activeMatches.filter((m) => m.isLive).length;
+    const upcomingCount = activeMatches.filter((m) => !m.isLive).length;
+    const historyCount = historyMatches.length;
+    const wins = historyMatches.filter((m) => m.result === 'win').length;
+    const draws = historyMatches.filter((m) => m.result === 'draw').length;
+    const losses = historyMatches.filter((m) => m.result === 'loss').length;
+    const winRate = historyCount > 0 ? Math.round((wins / historyCount) * 100) : 0;
 
-    return { total, liveCount, upcomingCount, completedCount, wins, draws, losses, winRate };
-  }, [initialMatches]);
+    return {
+      activeCount,
+      liveCount,
+      upcomingCount,
+      historyCount,
+      wins,
+      draws,
+      losses,
+      winRate,
+    };
+  }, [activeMatches, historyMatches]);
 
   const tabItems = useMemo(
     () => [
-      { id: 'all', label: 'All', icon: Filter, badge: stats.total },
+      { id: 'active', label: 'Active Matches', icon: Swords, badge: stats.activeCount },
       { id: 'upcoming', label: 'Upcoming', icon: Clock, badge: stats.upcomingCount > 0 ? stats.upcomingCount : undefined },
       { id: 'live', label: 'Live Now', icon: Flame, badge: stats.liveCount > 0 ? stats.liveCount : undefined },
-      { id: 'completed', label: 'Completed', icon: CheckCircle2, badge: stats.completedCount > 0 ? stats.completedCount : undefined },
+      { id: 'history', label: 'Match History', icon: History, badge: stats.historyCount > 0 ? stats.historyCount : undefined },
     ],
     [stats]
   );
-  const tabIds = useMemo(() => ['all', 'upcoming', 'live', 'completed'], []);
+  const tabIds = useMemo(() => ['active', 'upcoming', 'live', 'history'], []);
 
   const filteredMatches = useMemo(() => {
-    return initialMatches.filter((m) => {
-      // Tab matching
-      let matchesTab = true;
-      const statusLower = (m.status || '').toLowerCase();
-      const isCompleted = ['completed', 'walkover', 'forfeited', 'cancelled'].includes(statusLower);
+    const sourceList =
+      selectedTab === 'history'
+        ? historyMatches.filter((m) => {
+            if (historyOutcomeFilter === 'win') return m.result === 'win';
+            if (historyOutcomeFilter === 'draw') return m.result === 'draw';
+            if (historyOutcomeFilter === 'loss') return m.result === 'loss';
+            return true;
+          })
+        : activeMatches.filter((m) => {
+            if (isCompletedMatchStatus(m.status)) return false;
+            if (selectedTab === 'live') return m.isLive;
+            if (selectedTab === 'upcoming') return !m.isLive;
+            return true;
+          });
 
-      if (selectedTab === 'live') {
-        matchesTab = m.isLive;
-      } else if (selectedTab === 'upcoming') {
-        matchesTab = !m.isLive && !isCompleted;
-      } else if (selectedTab === 'completed') {
-        matchesTab = isCompleted;
-      }
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sourceList;
 
-      // Search matching
-      const q = searchQuery.trim().toLowerCase();
-      const matchesSearch =
-        !q ||
+    return sourceList.filter(
+      (m) =>
         m.tournamentName.toLowerCase().includes(q) ||
         m.roundName.toLowerCase().includes(q) ||
-        m.opponentUsername.toLowerCase().includes(q);
-
-      return matchesTab && matchesSearch;
-    });
-  }, [initialMatches, selectedTab, searchQuery]);
+        m.opponentUsername.toLowerCase().includes(q) ||
+        (m.opponentDisplayName || '').toLowerCase().includes(q) ||
+        (m.opponentEfootballId || '').toLowerCase().includes(q)
+    );
+  }, [activeMatches, historyMatches, selectedTab, historyOutcomeFilter, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredMatches.length / PAGE_SIZE));
   const paginatedMatches = useMemo(() => {
@@ -147,16 +347,16 @@ export default function PlayerMatchesClient({
     <div className="space-y-8 min-w-0 max-w-full">
       {/* 1. Summary Cards Section */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 min-w-0 max-w-full">
-        {/* Total Fixtures */}
+        {/* Active Fixtures */}
         <Card className="bg-[#1818D4] border border-white/20 rounded-[24px] p-3.5 sm:p-5 shadow-lg text-white min-w-0">
           <div className="flex items-center justify-between pb-2">
-            <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-white/70">Total Fixtures</span>
+            <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-white/70">Active Matches</span>
             <div className="h-8 w-8 rounded-full bg-[#0A0A7A] border border-white/20 flex items-center justify-center text-[#FFFF00] shrink-0">
               <Swords className="h-4 w-4" />
             </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-[#FFFF00] font-display">{stats.total}</div>
-          <p className="text-[10px] sm:text-[11px] text-white/60 mt-1">Across all tournaments</p>
+          <div className="text-2xl sm:text-3xl font-black text-[#FFFF00] font-display">{stats.activeCount}</div>
+          <p className="text-[10px] sm:text-[11px] text-white/60 mt-1">Pending &amp; ongoing fixtures</p>
         </Card>
 
         {/* Live Matches */}
@@ -168,7 +368,7 @@ export default function PlayerMatchesClient({
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-[#FF168B] font-display">{stats.liveCount}</div>
-          <p className="text-[10px] sm:text-[11px] text-white/60 mt-1">Live game rooms</p>
+          <p className="text-[10px] sm:text-[11px] text-white/60 mt-1">Awaiting / in progress</p>
         </Card>
 
         {/* Upcoming Fixtures */}
@@ -180,13 +380,13 @@ export default function PlayerMatchesClient({
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-[#FFFF00] font-display">{stats.upcomingCount}</div>
-          <p className="text-[10px] sm:text-[11px] text-white/60 mt-1">Awaiting kickoff</p>
+          <p className="text-[10px] sm:text-[11px] text-white/60 mt-1">Scheduled / ready</p>
         </Card>
 
         {/* Completed Record */}
         <Card className="bg-[#1818D4] border border-white/20 rounded-[24px] p-3.5 sm:p-5 shadow-lg text-white min-w-0">
           <div className="flex items-center justify-between pb-2">
-            <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-white/70">Record</span>
+            <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-white/70">Match History</span>
             <div className="h-8 w-8 rounded-full bg-[#0A0A7A] border border-white/20 flex items-center justify-center text-[#00C853] shrink-0">
               <CheckCircle2 className="h-4 w-4" />
             </div>
@@ -197,36 +397,38 @@ export default function PlayerMatchesClient({
             <span className="text-red-400">{stats.losses}L</span>
           </div>
           <p className="text-[10px] sm:text-[11px] text-white/60 mt-1">
-            {stats.completedCount > 0 ? `${stats.winRate}% win rate` : 'No matches played yet'}
+            {stats.historyCount > 0 ? `${stats.historyCount} completed • ${stats.winRate}% win rate` : 'No matches played yet'}
           </p>
         </Card>
       </div>
 
       {/* Query Error State */}
-      {initialError && initialMatches.length === 0 && (
-        <Card className="p-8 text-center bg-red-950/40 border border-red-500/30 rounded-3xl space-y-4 text-white">
-          <div className="mx-auto h-12 w-12 rounded-2xl bg-red-500/20 flex items-center justify-center text-red-400">
-            <AlertCircle className="h-6 w-6" />
+      {loadError && (
+        <Card className="p-6 text-center bg-red-950/40 border border-red-500/30 rounded-3xl space-y-3 text-white">
+          <div className="mx-auto h-11 w-11 rounded-2xl bg-red-500/20 flex items-center justify-center text-red-400">
+            <AlertCircle className="h-5 w-5" />
           </div>
           <div>
             <h3 className="text-base font-black text-white uppercase font-display">Unable to Retrieve Matches</h3>
             <p className="text-xs text-white/70 max-w-md mx-auto mt-1">
-              {initialError}
+              {loadError}
             </p>
           </div>
           <Button
-            onClick={() => window.location.reload()}
+            type="button"
+            onClick={() => void refreshMatches()}
+            disabled={isRefreshing}
             variant="outline"
             size="sm"
-            className="rounded-full text-xs font-black uppercase tracking-wider border-white/30 text-white hover:bg-white/10 gap-1.5"
+            className="rounded-full text-xs font-black uppercase tracking-wider border-white/30 text-white hover:bg-white/10 gap-1.5 cursor-pointer"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            {isRefreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             <span>Retry Query</span>
           </Button>
         </Card>
       )}
 
-      {/* 2. Controls: Search & Tabs Bar */}
+      {/* 2. Controls: Search, Refresh & Tabs Bar */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 min-w-0 max-w-full w-full">
         {/* Swipeable Tabs Bar */}
         <SwipeableTabBar
@@ -236,17 +438,68 @@ export default function PlayerMatchesClient({
           className="w-full min-w-0 max-w-full md:w-auto"
         />
 
-        {/* Search Bar */}
-        <div className="relative w-full md:w-72">
-          <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-white/50" />
-          <Input
-            placeholder="Search opponent or tournament..."
-            value={searchQuery}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            className="pl-10 h-11 sm:h-10 text-base sm:text-xs bg-[#0A0A7A] border-white/20 text-white placeholder:text-white/40 focus:border-[#FFFF00] rounded-full"
-          />
+        {/* Search + Refresh Controls */}
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <div className="relative flex-1 md:w-64">
+            <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-white/50" />
+            <Input
+              placeholder="Search opponent or tournament..."
+              value={searchQuery}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              className="pl-10 h-11 sm:h-10 text-base sm:text-xs bg-[#0A0A7A] border-white/20 text-white placeholder:text-white/40 focus:border-[#FFFF00] rounded-full"
+            />
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshMatches()}
+            disabled={isRefreshing}
+            title={realtimeStatus === 'connected' ? 'Realtime active • Click to sync' : 'Sync matches'}
+            className="h-11 sm:h-10 px-3.5 rounded-full border-white/20 bg-[#0A0A7A] text-white hover:bg-white/10 gap-1.5 shrink-0 cursor-pointer"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin text-[#FFFF00]')} />
+            <span className="hidden sm:inline text-xs font-bold">Sync</span>
+          </Button>
         </div>
       </div>
+
+      {/* Match History Secondary Outcome Filter Pills */}
+      {selectedTab === 'history' && historyMatches.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
+          <div className="text-xs text-white/75 flex items-center gap-2">
+            <History className="h-4 w-4 text-[#FFFF00]" />
+            <span>
+              Showing <strong className="text-white">{filteredMatches.length}</strong> completed {filteredMatches.length === 1 ? 'match' : 'matches'} in Match History
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 p-1 bg-[#07074A] border border-white/15 rounded-full w-fit max-w-full overflow-x-auto no-scrollbar">
+            {([
+              { key: 'all', label: `All (${stats.historyCount})` },
+              { key: 'win', label: `Wins (${stats.wins})` },
+              { key: 'draw', label: `Draws (${stats.draws})` },
+              { key: 'loss', label: `Losses (${stats.losses})` },
+            ] as const).map((pill) => (
+              <button
+                key={pill.key}
+                type="button"
+                onClick={() => {
+                  setHistoryOutcomeFilter(pill.key);
+                  setCurrentPage(1);
+                }}
+                className={cn(
+                  'px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer',
+                  historyOutcomeFilter === pill.key
+                    ? 'bg-[#FFFF00] text-[#08088F]'
+                    : 'text-white/70 hover:text-white'
+                )}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Feedback Banner */}
       {feedbackMsg && (
@@ -281,17 +534,30 @@ export default function PlayerMatchesClient({
         onTabChange={handleTabChange}
         tabs={tabIds}
       >
-      {filteredMatches.length === 0 ? (
+      {isRefreshing && filteredMatches.length === 0 ? (
+        <Card className="p-8 sm:p-12 text-center bg-[#1818D4] border border-white/20 rounded-[32px] space-y-3 text-white">
+          <Loader2 className="h-8 w-8 text-[#FFFF00] animate-spin mx-auto" />
+          <p className="text-xs text-white/75 font-semibold">Synchronizing your matches...</p>
+        </Card>
+      ) : filteredMatches.length === 0 ? (
         <Card className="p-8 sm:p-12 text-center bg-[#1818D4] border border-white/20 rounded-[32px] space-y-4 text-white">
           <div className="mx-auto h-16 w-16 rounded-2xl bg-[#0A0A7A] border border-white/20 flex items-center justify-center text-[#FFFF00]">
-            {selectedTab === 'live' ? <Radio className="h-8 w-8 text-[#FF168B]" /> : <Swords className="h-8 w-8 text-[#FFFF00]" />}
+            {selectedTab === 'live' ? (
+              <Radio className="h-8 w-8 text-[#FF168B]" />
+            ) : selectedTab === 'history' ? (
+              <History className="h-8 w-8 text-[#00C853]" />
+            ) : (
+              <Swords className="h-8 w-8 text-[#FFFF00]" />
+            )}
           </div>
           <div>
             <h3 className="text-lg font-black text-white font-display uppercase tracking-wider">
               {searchQuery
                 ? `No fixtures matching "${searchQuery}"`
-                : selectedTab === 'all'
-                ? 'No Matches Scheduled Yet'
+                : selectedTab === 'active'
+                ? 'No Active Matches Right Now'
+                : selectedTab === 'history'
+                ? 'No Completed Matches Yet'
                 : selectedTab === 'live'
                 ? 'No Live Matches Currently in Progress'
                 : `No ${selectedTab} matches found`}
@@ -299,9 +565,11 @@ export default function PlayerMatchesClient({
             <p className="text-xs text-white/70 max-w-md mx-auto mt-1 leading-relaxed">
               {searchQuery
                 ? 'Try adjusting your search query or switching tabs.'
+                : selectedTab === 'history'
+                ? 'Your completed tournament matches, final scores, outcomes, and rewards will appear here automatically once a match concludes.'
                 : selectedTab === 'live'
                 ? 'None of your registered tournament fixtures are currently live on field. Check public tournament broadcasts or wait for your round kickoff.'
-                : 'When tournament administrators generate pairings and brackets, your matches and live game rooms will be displayed here.'}
+                : 'Completed matches automatically move to Match History. Active fixtures will appear here when published by administrators.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -349,10 +617,12 @@ export default function PlayerMatchesClient({
                     ? 'border-[#00C853] ring-2 ring-[#00C853]/30 shadow-[0_0_20px_rgba(0,200,83,0.2)]'
                     : isReview
                     ? 'border-amber-500/50 bg-[#1414A0]'
+                    : isCompleted
+                    ? 'border-white/20 bg-gradient-to-b from-[#1414B8] to-[#0B0B6E]'
                     : 'border-white/20 hover:border-[#FFFF00]/50'
                 )}
               >
-                {/* Header: Tournament + Round + Matchday + Status */}
+                {/* Header: Tournament + Format + Round + Matchday + Status */}
                 <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <span className="text-sm font-black text-white font-display uppercase tracking-wider block line-clamp-1">
@@ -362,6 +632,11 @@ export default function PlayerMatchesClient({
                       <span className="text-[11px] text-white/70 font-semibold">
                         {m.roundName}
                       </span>
+                      {m.tournamentFormat && (
+                        <span className="text-[10px] font-bold text-white/60 uppercase px-2 py-0.5 rounded-full bg-white/5 border border-white/10">
+                          {m.tournamentFormat.replace(/_/g, ' ')}
+                        </span>
+                      )}
                       {m.matchday && (
                         <span className="text-[10px] font-black text-white/90 uppercase px-2 py-0.5 rounded-full bg-[#08088F] border border-white/10">
                           Matchday {m.matchday}
@@ -569,12 +844,53 @@ export default function PlayerMatchesClient({
                         match={m}
                         yourName={userDisplayName}
                       />
+                      {m.opponentEfootballId && (
+                        <span className="text-[10px] font-mono text-white/55 block truncate">
+                          ID: {m.opponentEfootballId}
+                        </span>
+                      )}
                     </div>
-                    <div className="h-9 w-9 rounded-full bg-[#08088F] border border-white/20 flex items-center justify-center font-black text-xs text-white/80 shrink-0">
-                      {(m.opponentDisplayName || m.opponentUsername).charAt(0).toUpperCase()}
-                    </div>
+                    {m.opponentAvatarUrl ? (
+                      <img
+                        src={m.opponentAvatarUrl}
+                        alt={m.opponentDisplayName || m.opponentUsername}
+                        className="h-9 w-9 rounded-full object-cover border border-white/25 shrink-0"
+                      />
+                    ) : (
+                      <div className="h-9 w-9 rounded-full bg-[#08088F] border border-white/20 flex items-center justify-center font-black text-xs text-white/80 shrink-0">
+                        {(m.opponentDisplayName || m.opponentUsername).charAt(0).toUpperCase()}
+                      </div>
+                    )}
                   </div>
                 </div>
+
+                {/* Match History Metadata Strip: Completion Timestamp + Status + Prize/Reward */}
+                {isCompleted && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#07074A]/80 border border-white/10 text-[11px] text-white/75">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Calendar className="h-3.5 w-3.5 text-[#FFFF00] shrink-0" />
+                      <span className="truncate">
+                        {formatCompletionDateTime(m.updatedAt || m.scheduledTime || m.createdAt)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold uppercase text-white/80">
+                        {m.status}
+                      </span>
+                      {typeof m.rewardInr === 'number' && m.rewardInr > 0 ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#00E676]/20 border border-[#00E676]/40 text-[#00E676] font-black text-[10px]">
+                          <Award className="h-3 w-3 shrink-0" />
+                          Reward: ₹{m.rewardInr}
+                        </span>
+                      ) : typeof m.prizePoolInr === 'number' && m.prizePoolInr > 0 ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFF00]/15 border border-[#FFFF00]/30 text-[#FFFF00] font-bold text-[10px]">
+                          <Trophy className="h-3 w-3 shrink-0" />
+                          Prize Pool: ₹{m.prizePoolInr}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
 
                 {/* Dual Score Submission Status Bar */}
                 {!isCompleted && hasOpponent && (
@@ -751,10 +1067,16 @@ export default function PlayerMatchesClient({
           existingMyScore={submitScoreMatch.userSubmission?.myScore}
           existingOpponentScore={submitScoreMatch.userSubmission?.opponentScore}
           onSuccess={(result) => {
-            if (result.matching || result.verified || result.status === 'completed') {
+            if (result.matching || result.verified || isCompletedMatchStatus(result.status)) {
+              const completedId = submitScoreMatch.id;
+              setActiveMatches((prev) => {
+                const next = prev.filter((item) => item.id !== completedId);
+                onActiveCountChange?.(next.length);
+                return next;
+              });
               setFeedbackMsg({
                 type: 'success',
-                text: 'Both scores matched! Result automatically verified and marked COMPLETED.',
+                text: 'Both scores matched! Match completed and moved to Match History.',
               });
             } else if (result.conflict || result.status === 'disputed') {
               setFeedbackMsg({
@@ -767,6 +1089,7 @@ export default function PlayerMatchesClient({
                 text: 'Score submitted successfully! Waiting for opponent score submission.',
               });
             }
+            void refreshMatches();
             router.refresh();
           }}
         />

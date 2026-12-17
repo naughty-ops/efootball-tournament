@@ -1,5 +1,18 @@
 import type { Profile, Tournament, Participant, Match, RegistrationStatus } from '@/types/database';
 import { normalizeEfootballId, isValidEfootballId } from '@/lib/validations/efootball';
+import {
+  ACTIVE_TOURNAMENT_MATCH_STATUSES,
+  COMPLETED_TOURNAMENT_MATCH_STATUSES,
+  isCompletedMatchStatus,
+  isLiveMatchStatus,
+} from '@/lib/matchClassification';
+
+export {
+  ACTIVE_TOURNAMENT_MATCH_STATUSES,
+  COMPLETED_TOURNAMENT_MATCH_STATUSES,
+  isCompletedMatchStatus,
+  isLiveMatchStatus,
+};
 
 export interface ServiceResult<T> {
   data: T;
@@ -85,6 +98,12 @@ export interface PlayerMatchItem {
     createdAt: string;
   } | null;
   createdAt: string;
+  updatedAt?: string | null;
+  opponentEfootballId?: string | null;
+  opponentAvatarUrl?: string | null;
+  tournamentFormat?: string | null;
+  prizePoolInr?: number | null;
+  rewardInr?: number | null;
 }
 
 type AnySupabaseClient = any;
@@ -328,22 +347,27 @@ export async function getPlayerTournaments(
 export interface PlayerMatchesOptions {
   activeLimit?: number;
   completedLimit?: number;
+  scope?: 'all' | 'active' | 'history';
+  bypassCache?: boolean;
 }
 
 /**
- * Fetch all matches involving this player across all registered tournaments
- * Strictly bounds and sorts queries, isolates data ownership, and guards opponent privacy.
- * Uses bounded database-level ordering for upcoming and recent completed matches.
+ * Fetch matches involving this player across registered tournaments.
+ * Supports database-level scoping ('active' | 'history' | 'all'),
+ * bounded ordering, data ownership isolation, and opponent privacy guards.
  */
 export async function getPlayerMatches(
   supabase: AnySupabaseClient,
   userId: string,
   options?: PlayerMatchesOptions
 ): Promise<ServiceResult<PlayerMatchItem[]>> {
-  const cacheKey = `${userId}:${options?.activeLimit || 'all'}:${options?.completedLimit || 'all'}`;
-  const cached = matchesCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < MATCHES_CACHE_TTL_MS) {
-    return cached.data;
+  const scope = options?.scope || 'all';
+  const cacheKey = `${userId}:${scope}:${options?.activeLimit || 'all'}:${options?.completedLimit || 'all'}`;
+  if (!options?.bypassCache) {
+    const cached = matchesCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < MATCHES_CACHE_TTL_MS) {
+      return cached.data;
+    }
   }
 
   try {
@@ -365,7 +389,7 @@ export async function getPlayerMatches(
     const participantIds: string[] = userParticipants.map((p: any) => p.id);
     const userParticipantSet = new Set(participantIds);
 
-    // 2. Fetch matches using database-level ordering and bounds with embedded PostgREST relations
+    // 2. Fetch matches using database-level status filtering and ordering
     const matchSelectFields = `
       id,
       round_id,
@@ -395,7 +419,8 @@ export async function getPlayerMatches(
       winner_id,
       live_room_name,
       created_at,
-      tournaments:tournament_id (id, name, format, status),
+      updated_at,
+      tournaments:tournament_id (id, name, format, status, prize_pool_paise),
       rounds:round_id (id, name, round_number),
       part_a:participant_a (id, user_id, username, real_name),
       part_b:participant_b (id, user_id, username, real_name)
@@ -407,58 +432,58 @@ export async function getPlayerMatches(
 
     let rawMatches: any[] = [];
 
-    // Attempt dual bounded, database-ordered queries (Active: scheduled_time ASC; Completed: scheduled_time DESC)
+    // Execute scoped database-level filtered queries
     try {
-      const activeQuery = supabase.from('matches').select(matchSelectFields).or(orFilter);
+      const baseQuery = supabase.from('matches').select(matchSelectFields).or(orFilter);
 
-      if (typeof activeQuery.in === 'function') {
-        const [activeRes, completedRes] = await Promise.all([
-          activeQuery
-            .in('status', [
-              'live', 'LIVE',
-              'pending', 'PENDING',
-              'ready', 'READY',
-              'scheduled', 'SCHEDULED',
-              'waiting_for_players', 'WAITING_FOR_PLAYERS',
-              'in_progress', 'IN_PROGRESS',
-              'awaiting_result', 'AWAITING_RESULT',
-              'result_verification', 'RESULT_VERIFICATION',
-              'under_review', 'UNDER_REVIEW',
-              'disputed', 'DISPUTED',
-              'result_pending_admin', 'RESULT_PENDING_ADMIN',
-              'admin_review', 'ADMIN_REVIEW',
-            ])
-            .order('scheduled_time', { ascending: true, nullsFirst: false })
-            .order('created_at', { ascending: false })
-            .limit(activeLimit),
-          supabase
-            .from('matches')
-            .select(matchSelectFields)
-            .or(orFilter)
-            .in('status', [
-              'completed', 'COMPLETED',
-              'walkover', 'WALKOVER',
-              'forfeited', 'FORFEITED',
-              'cancelled', 'CANCELLED',
-            ])
-            .order('scheduled_time', { ascending: false, nullsFirst: false })
-            .order('created_at', { ascending: false })
-            .limit(completedLimit),
-        ]);
+      if (typeof baseQuery.in === 'function') {
+        const queries: Promise<any>[] = [];
 
-        if (activeRes.error || completedRes.error) {
-          const err = activeRes.error || completedRes.error;
-          console.error('Error fetching matches query:', err);
+        if (scope === 'all' || scope === 'active') {
+          queries.push(
+            supabase
+              .from('matches')
+              .select(matchSelectFields)
+              .or(orFilter)
+              .in('status', [...ACTIVE_TOURNAMENT_MATCH_STATUSES])
+              .order('scheduled_time', { ascending: true, nullsFirst: false })
+              .order('created_at', { ascending: false })
+              .limit(activeLimit)
+          );
+        }
+
+        if (scope === 'all' || scope === 'history') {
+          queries.push(
+            supabase
+              .from('matches')
+              .select(matchSelectFields)
+              .or(orFilter)
+              .in('status', [...COMPLETED_TOURNAMENT_MATCH_STATUSES])
+              .order('updated_at', { ascending: false, nullsFirst: false })
+              .order('created_at', { ascending: false })
+              .limit(completedLimit)
+          );
+        }
+
+        const results = await Promise.all(queries);
+        const firstErr = results.find((r) => r?.error)?.error;
+        if (firstErr) {
+          console.error('Error fetching matches query:', firstErr);
           return { data: [], error: 'Failed to retrieve match records.' };
         }
 
         const map = new Map<string, any>();
-        (activeRes.data || []).forEach((m: any) => map.set(m.id, m));
-        (completedRes.data || []).forEach((m: any) => map.set(m.id, m));
+        results.forEach((res) => {
+          (res?.data || []).forEach((m: any) => {
+            if (m?.id && !map.has(m.id)) {
+              map.set(m.id, m);
+            }
+          });
+        });
         rawMatches = Array.from(map.values());
       } else {
         // Fallback for simple mock clients with just .or().limit()
-        const fallbackRes = await activeQuery.limit(100);
+        const fallbackRes = await baseQuery.limit(100);
         if (fallbackRes.error) {
           return { data: [], error: 'Failed to retrieve match records.' };
         }
@@ -467,6 +492,12 @@ export async function getPlayerMatches(
     } catch (e: any) {
       console.error('Error in matches query execution:', e);
       return { data: [], error: 'Failed to retrieve match records.' };
+    }
+
+    if (scope === 'active') {
+      rawMatches = rawMatches.filter((m: any) => !isCompletedMatchStatus(m?.status));
+    } else if (scope === 'history') {
+      rawMatches = rawMatches.filter((m: any) => isCompletedMatchStatus(m?.status));
     }
 
     if (!rawMatches || rawMatches.length === 0) {
@@ -488,19 +519,26 @@ export async function getPlayerMatches(
     interface OpponentDetail {
       username: string;
       displayName: string;
+      efootballId: string | null;
+      avatarUrl: string | null;
       whatsappNumber: string | null;
       whatsappVerified: boolean;
     }
 
     const opponentMap = new Map<string, OpponentDetail>();
     const roundMap = new Map<string, { name: string; round_number: number; tournament_id: string }>();
-    const tournamentMap = new Map<string, string>();
+    const tournamentMap = new Map<string, { name: string; format?: string | null; prizePoolPaise?: number | null }>();
+    const rewardMap = new Map<string, number>();
     const submissionMap = new Map<string, any[]>();
 
     // Pre-populate tournament, round, and opponent maps from embedded PostgREST relations
     rawMatches.forEach((m: any) => {
       if (m.tournaments && m.tournaments.name) {
-        tournamentMap.set(m.tournament_id, m.tournaments.name);
+        tournamentMap.set(m.tournament_id, {
+          name: m.tournaments.name,
+          format: m.tournaments.format || null,
+          prizePoolPaise: m.tournaments.prize_pool_paise ?? null,
+        });
       }
       if (m.rounds && m.rounds.name) {
         roundMap.set(m.round_id, m.rounds);
@@ -621,7 +659,7 @@ export async function getPlayerMatches(
                   const q = clientToUse.from('profiles');
                   if (q && typeof q.select === 'function') {
                     const { data: profiles } = await q
-                      .select('id, display_name, efootball_id, whatsapp_number, whatsapp_verified, whatsapp_verification_status')
+                      .select('id, display_name, efootball_id, avatar_url, whatsapp_number, whatsapp_verified, whatsapp_verification_status')
                       .in('id', userIds);
                     if (profiles) {
                       profiles.forEach((p: any) => {
@@ -645,7 +683,7 @@ export async function getPlayerMatches(
                   const q = clientToUse.from('profiles');
                   if (q && typeof q.select === 'function') {
                     const { data: namedProfiles } = await q
-                      .select('id, display_name, efootball_id, whatsapp_number, whatsapp_verified, whatsapp_verification_status')
+                      .select('id, display_name, efootball_id, avatar_url, whatsapp_number, whatsapp_verified, whatsapp_verification_status')
                       .in('display_name', unlinkedNames);
                     if (namedProfiles) {
                       namedProfiles.forEach((p: any) => {
@@ -705,6 +743,8 @@ export async function getPlayerMatches(
             opponentMap.set(o.id, {
               username: o.username || 'Opponent',
               displayName,
+              efootballId: prof?.efootball_id || null,
+              avatarUrl: prof?.avatar_url || null,
               whatsappNumber,
               whatsappVerified,
             });
@@ -720,6 +760,8 @@ export async function getPlayerMatches(
             opponentMap.set(o.id, {
               username: o.username || 'Opponent',
               displayName: o.username || 'Opponent',
+              efootballId: null,
+              avatarUrl: null,
               whatsappNumber: null,
               whatsappVerified: false,
             });
@@ -735,6 +777,8 @@ export async function getPlayerMatches(
           opponentMap.set(o.id, {
             username: o.username || 'Opponent',
             displayName: o.username || 'Opponent',
+            efootballId: null,
+            avatarUrl: null,
             whatsappNumber: null,
             whatsappVerified: false,
           });
@@ -762,14 +806,51 @@ export async function getPlayerMatches(
         const q = supabase?.from?.('tournaments');
         if (q && typeof q.select === 'function') {
           const { data: tournaments } = await q
-            .select('id, name')
+            .select('id, name, format, prize_pool_paise')
             .in('id', missingTournamentIds);
           if (tournaments) {
-            tournaments.forEach((t: any) => tournamentMap.set(t.id, t.name));
+            tournaments.forEach((t: any) =>
+              tournamentMap.set(t.id, {
+                name: t.name,
+                format: t.format || null,
+                prizePoolPaise: t.prize_pool_paise ?? null,
+              })
+            );
           }
         }
       } catch (err) {
         console.warn('Tournaments lookup warning in player dashboard:', err);
+      }
+    }
+
+    // Fetch player's awarded prize distributions for these tournaments (when loading history/all)
+    if (allTournamentIds.length > 0 && (scope === 'history' || scope === 'all')) {
+      try {
+        const q = (supabase as any)?.from?.('prize_distributions');
+        if (q && typeof q.select === 'function') {
+          const eqQuery = q
+            .select('tournament_id, prize_amount_inr, prize_amount_paise, status')
+            .eq('player_id', userId);
+          if (eqQuery && typeof eqQuery.in === 'function') {
+            const { data: prizes } = await eqQuery.in('tournament_id', allTournamentIds);
+            if (Array.isArray(prizes)) {
+              prizes.forEach((pr: any) => {
+                if (pr?.status === 'cancelled' || !pr?.tournament_id) return;
+                const amountInr =
+                  pr.prize_amount_inr !== null && pr.prize_amount_inr !== undefined
+                    ? Number(pr.prize_amount_inr)
+                    : pr.prize_amount_paise
+                    ? Number(pr.prize_amount_paise) / 100
+                    : 0;
+                if (amountInr > 0) {
+                  rewardMap.set(pr.tournament_id, (rewardMap.get(pr.tournament_id) || 0) + amountInr);
+                }
+              });
+            }
+          }
+        }
+      } catch {
+        // Optional prize metadata — safe to ignore in mock clients
       }
     }
 
@@ -786,7 +867,9 @@ export async function getPlayerMatches(
       const opponentWhatsappVerified = Boolean(oppDetail?.whatsappVerified);
 
       const roundData = roundMap.get(m.round_id);
-      const tournamentName = (m.tournament_id && tournamentMap.get(m.tournament_id)) || (roundData ? tournamentMap.get(roundData.tournament_id) : null) || 'Tournament';
+      const resolvedTournamentId = m.tournament_id || roundData?.tournament_id || '';
+      const tourneyMeta = resolvedTournamentId ? tournamentMap.get(resolvedTournamentId) : undefined;
+      const tournamentName = tourneyMeta?.name || 'Tournament';
 
       const userSide: 'home' | 'away' = isUserParticipantA ? 'home' : 'away';
       const userScore = isUserParticipantA ? (m.score_a ?? 0) : (m.score_b ?? 0);
@@ -796,7 +879,7 @@ export async function getPlayerMatches(
 
       // Authoritative result calculation:
       let result: 'win' | 'loss' | 'draw' | null = null;
-      if (m.status === 'completed' || m.status === 'walkover' || m.status === 'COMPLETED') {
+      if (isCompletedMatchStatus(m.status)) {
         if (m.winner_id) {
           result = m.winner_id === userParticipantId ? 'win' : 'loss';
         } else if (userScore > opponentScore) {
@@ -866,6 +949,8 @@ export async function getPlayerMatches(
         opponentPenalties,
         opponentUsername,
         opponentDisplayName,
+        opponentEfootballId: oppDetail?.efootballId || null,
+        opponentAvatarUrl: oppDetail?.avatarUrl || null,
         opponentWhatsappNumber,
         opponentWhatsappVerified,
         result,
@@ -874,14 +959,18 @@ export async function getPlayerMatches(
         userSubmission,
         opponentSubmission,
         createdAt: m.created_at,
+        updatedAt: m.updated_at || null,
+        tournamentFormat: tourneyMeta?.format || null,
+        prizePoolInr: tourneyMeta?.prizePoolPaise ? Math.round(Number(tourneyMeta.prizePoolPaise) / 100) : null,
+        rewardInr: result === 'win' && resolvedTournamentId ? (rewardMap.get(resolvedTournamentId) ?? null) : null,
       };
     });
 
     // 5. Intelligent multi-tier sorting:
-    // Live matches first -> Upcoming matches by scheduled_time ASC -> Completed matches by scheduled_time DESC
+    // Live matches first -> Upcoming matches by scheduled_time ASC -> Completed matches reverse-chronologically DESC
     const liveMatches = mappedMatches.filter((m) => m.isLive);
     const upcomingMatches = mappedMatches
-      .filter((m) => !m.isLive && m.status !== 'completed' && m.status !== 'walkover')
+      .filter((m) => !m.isLive && !isCompletedMatchStatus(m.status))
       .sort((a, b) => {
         if (a.scheduledTime && b.scheduledTime) {
           return new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime();
@@ -892,12 +981,11 @@ export async function getPlayerMatches(
       });
 
     const completedMatches = mappedMatches
-      .filter((m) => m.status === 'completed' || m.status === 'walkover')
+      .filter((m) => isCompletedMatchStatus(m.status))
       .sort((a, b) => {
-        if (a.scheduledTime && b.scheduledTime) {
-          return new Date(b.scheduledTime).getTime() - new Date(a.scheduledTime).getTime();
-        }
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        const aTs = a.updatedAt || a.scheduledTime || a.createdAt;
+        const bTs = b.updatedAt || b.scheduledTime || b.createdAt;
+        return new Date(bTs).getTime() - new Date(aTs).getTime();
       });
 
     const result: ServiceResult<PlayerMatchItem[]> = {
@@ -910,6 +998,38 @@ export async function getPlayerMatches(
     console.error('Unexpected error in getPlayerMatches:', err);
     return { data: [], error: err.message || 'An unexpected error occurred loading your matches.' };
   }
+}
+
+/**
+ * Fetches ONLY active tournament matches (pending, scheduled, ready, live, awaiting result, disputed)
+ * filtered at the database level so completed matches never appear in Active Matches.
+ */
+export async function getPlayerActiveMatches(
+  supabase: AnySupabaseClient,
+  userId: string,
+  options?: { limit?: number; bypassCache?: boolean }
+): Promise<ServiceResult<PlayerMatchItem[]>> {
+  return getPlayerMatches(supabase, userId, {
+    activeLimit: options?.limit ?? 50,
+    scope: 'active',
+    bypassCache: options?.bypassCache,
+  });
+}
+
+/**
+ * Fetches ONLY completed/concluded tournament matches for the Match History section
+ * filtered at the database level.
+ */
+export async function getPlayerMatchHistory(
+  supabase: AnySupabaseClient,
+  userId: string,
+  options?: { limit?: number; bypassCache?: boolean }
+): Promise<ServiceResult<PlayerMatchItem[]>> {
+  return getPlayerMatches(supabase, userId, {
+    completedLimit: options?.limit ?? 50,
+    scope: 'history',
+    bypassCache: options?.bypassCache,
+  });
 }
 
 /**
@@ -926,10 +1046,10 @@ export function calculatePlayerOverviewStats(
   ).length;
 
   const upcomingMatches = matches.filter(
-    (m) => !m.isLive && m.status !== 'completed' && m.status !== 'walkover'
+    (m) => !m.isLive && !isCompletedMatchStatus(m.status)
   );
   const liveMatches = matches.filter((m) => m.isLive);
-  const completedMatches = matches.filter((m) => m.status === 'completed' || m.status === 'walkover');
+  const completedMatches = matches.filter((m) => isCompletedMatchStatus(m.status));
 
   let matchesWonCount = 0;
   let matchesDrawnCount = 0;

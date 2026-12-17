@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   XCircle,
   AlertTriangle,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -20,6 +22,9 @@ interface OneVsOneHistorySectionProps {
   currentUserId: string;
   stats?: OneVsOneArenaStats;
   showStatsSummary?: boolean;
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onExploreTiers?: () => void;
   title?: string;
 }
@@ -31,15 +36,23 @@ export default function OneVsOneHistorySection({
   currentUserId,
   stats,
   showStatsSummary = true,
+  isLoading = false,
+  error = null,
+  onRetry,
   onExploreTiers,
   title = '1v1 Match History',
 }: OneVsOneHistorySectionProps) {
   const [filter, setFilter] = useState<HistoryFilter>('all');
 
+  // Deduplicate defensively by match id
+  const uniqueHistoryMatches = Array.from(
+    new Map(historyMatches.map((m) => [m.id, m])).values()
+  );
+
   const isArchived = (m: OneVsOneMatchDetail) =>
     m.status === 'cancelled' || m.status === 'expired';
-  const concludedMatches = historyMatches.filter((m) => !isArchived(m));
-  const archivedMatches = historyMatches.filter(isArchived);
+  const concludedMatches = uniqueHistoryMatches.filter((m) => !isArchived(m));
+  const archivedMatches = uniqueHistoryMatches.filter(isArchived);
 
   const isMatchDraw = (m: OneVsOneMatchDetail) =>
     !isArchived(m) &&
@@ -203,8 +216,36 @@ export default function OneVsOneHistorySection({
         </div>
       )}
 
+      {/* Error State */}
+      {error && (
+        <div className="rounded-2xl border border-red-500/35 bg-red-950/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>{error}</span>
+          </div>
+          {onRetry && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onRetry}
+              disabled={isLoading}
+              className="rounded-full border-red-400/40 text-red-200 hover:bg-red-500/20 text-xs font-bold h-8 px-3 shrink-0 cursor-pointer"
+            >
+              {isLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <RefreshCw className="h-3.5 w-3.5 mr-1" />}
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* History List */}
-      {visibleMatches.length === 0 ? (
+      {isLoading && visibleMatches.length === 0 ? (
+        <div className="rounded-2xl border border-white/15 bg-white/5 p-6 sm:p-8 text-center space-y-2">
+          <Loader2 className="h-6 w-6 text-[#FFFF00] animate-spin mx-auto" />
+          <p className="text-xs text-white/60">Loading 1v1 match history...</p>
+        </div>
+      ) : visibleMatches.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/15 bg-white/5 p-6 sm:p-8 text-center space-y-3">
           <p className="text-xs sm:text-sm text-white/60">
             {historyMatches.length === 0
@@ -295,17 +336,26 @@ export default function OneVsOneHistorySection({
                             : 'Matchmaking timed out (entry refunded)'}
                         </span>
                       ) : (
-                        <>
-                          vs{' '}
-                          <span className="text-[#FFFF00]">
-                            {m.opponent?.profile?.display_name || 'Verified Rival'}
-                          </span>
-                          {m.opponent?.profile?.efootball_id && (
-                            <span className="text-[11px] font-mono text-white/50 ml-1.5">
-                              ({m.opponent.profile.efootball_id})
-                            </span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          {m.opponent?.profile?.avatar_url && (
+                            <img
+                              src={m.opponent.profile.avatar_url}
+                              alt={m.opponent?.profile?.display_name || 'Verified Rival'}
+                              className="h-5 w-5 rounded-full object-cover border border-white/25 shrink-0"
+                            />
                           )}
-                        </>
+                          <span className="truncate">
+                            vs{' '}
+                            <span className="text-[#FFFF00]">
+                              {m.opponent?.profile?.display_name || 'Verified Rival'}
+                            </span>
+                            {m.opponent?.profile?.efootball_id && (
+                              <span className="text-[11px] font-mono text-white/50 ml-1.5">
+                                ({m.opponent.profile.efootball_id})
+                              </span>
+                            )}
+                          </span>
+                        </div>
                       )}
                     </div>
                   </div>

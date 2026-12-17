@@ -5,6 +5,12 @@ import { createClient, getAdminOrAuthClient, isServiceRoleConfigured } from '@/l
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin, getAuthenticatedUser } from '@/lib/auth/server';
 import { submitMatchResult } from '@/services/matchService';
+import {
+  invalidatePlayerDashboardCache,
+  getPlayerActiveMatches,
+  getPlayerMatchHistory,
+  type PlayerMatchItem,
+} from '@/services/playerDashboardService';
 
 export interface ActionResult<T = unknown> {
   success: boolean;
@@ -51,6 +57,7 @@ export async function recordPlayerCheckinAction(
       return { success: false, error: result?.error || 'Unable to start match' };
     }
 
+    invalidatePlayerDashboardCache();
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/matches');
     revalidatePath(`/matches/${matchId}`);
@@ -106,6 +113,7 @@ export async function requestWalkoverAction(
       return { success: false, error: result?.error || 'Unable to request walkover' };
     }
 
+    invalidatePlayerDashboardCache();
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/matches');
     revalidatePath(`/matches/${matchId}`);
@@ -223,6 +231,7 @@ export async function submitMatchDisputeAction(data: {
       },
     });
 
+    invalidatePlayerDashboardCache();
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/matches');
     revalidatePath(`/admin/tournaments/${data.tournamentId}/disputes`);
@@ -732,7 +741,10 @@ export async function resolveDisputeAction(data: {
       },
     });
 
+    invalidatePlayerDashboardCache();
     try {
+      revalidatePath('/dashboard');
+      revalidatePath('/dashboard/matches');
       revalidatePath(`/admin/tournaments/${data.tournamentId}/disputes`);
       revalidatePath(`/admin/tournaments/${data.tournamentId}/schedule`);
       revalidatePath(`/tournaments/${data.tournamentId}`);
@@ -914,6 +926,7 @@ export async function submitPlayerScoreAction(data: {
       }
     }
 
+    invalidatePlayerDashboardCache();
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/matches');
     revalidatePath(`/tournaments/${data.tournamentId}`);
@@ -975,6 +988,7 @@ export async function submitMatchScreenshotProofAction(data: {
       return { success: false, error: result?.error || 'Unable to submit screenshot proof' };
     }
 
+    invalidatePlayerDashboardCache();
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/matches');
     revalidatePath(`/admin/tournaments/${data.tournamentId}/disputes`);
@@ -1039,5 +1053,47 @@ export async function evaluateOverdueMatchesAction(tournamentId?: string): Promi
   } catch (err: any) {
     console.error('evaluateOverdueMatchesAction error:', err);
     return { success: false, error: err.message || 'Error evaluating deadlines' };
+  }
+}
+
+/**
+ * Fetches database-filtered Active Matches and Match History separately
+ * for the authenticated player, bypassing stale caches.
+ */
+export async function getMyTournamentMatchesSplitAction(): Promise<
+  ActionResult<{
+    activeMatches: PlayerMatchItem[];
+    historyMatches: PlayerMatchItem[];
+  }>
+> {
+  try {
+    const { user } = await getAuthenticatedUser();
+    if (!user) {
+      return { success: false, error: 'Authentication required' };
+    }
+
+    const supabase = await createClient();
+    const [activeRes, historyRes] = await Promise.all([
+      getPlayerActiveMatches(supabase, user.id, { bypassCache: true }),
+      getPlayerMatchHistory(supabase, user.id, { bypassCache: true }),
+    ]);
+
+    if (activeRes.error || historyRes.error) {
+      return {
+        success: false,
+        error: activeRes.error || historyRes.error || 'Failed to load matches.',
+      };
+    }
+
+    return {
+      success: true,
+      data: {
+        activeMatches: activeRes.data || [],
+        historyMatches: historyRes.data || [],
+      },
+    };
+  } catch (err: any) {
+    console.error('getMyTournamentMatchesSplitAction error:', err);
+    return { success: false, error: err.message || 'Failed to load matches' };
   }
 }

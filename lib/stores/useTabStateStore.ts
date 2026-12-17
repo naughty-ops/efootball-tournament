@@ -28,16 +28,16 @@ export const useTournamentFilterStore = create<TournamentFilterState>((set) => (
 
 interface PlayerDashboardTabState {
   competitionSubTab: 'registered' | 'explore' | 'payment_pending';
-  matchesFilter: 'all' | 'upcoming' | 'completed' | 'live';
+  matchesFilter: 'active' | 'upcoming' | 'live' | 'history';
   tournamentSearch: string;
   setCompetitionSubTab: (tab: 'registered' | 'explore' | 'payment_pending') => void;
-  setMatchesFilter: (filter: 'all' | 'upcoming' | 'completed' | 'live') => void;
+  setMatchesFilter: (filter: 'active' | 'upcoming' | 'live' | 'history') => void;
   setTournamentSearch: (q: string) => void;
 }
 
 export const usePlayerDashboardTabStore = create<PlayerDashboardTabState>((set) => ({
   competitionSubTab: 'registered',
-  matchesFilter: 'all',
+  matchesFilter: 'active',
   tournamentSearch: '',
   setCompetitionSubTab: (competitionSubTab) => set({ competitionSubTab }),
   setMatchesFilter: (matchesFilter) => set({ matchesFilter }),

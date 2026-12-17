@@ -32,6 +32,7 @@ import {
   calculatePlayerOverviewStats,
   getPlayerTournaments,
   getPlayerMatches,
+  isCompletedMatchStatus,
 } from '@/services/playerDashboardService';
 import { getPlayerWalletOverview } from '@/services/walletService';
 import type { Metadata } from 'next';
@@ -66,7 +67,7 @@ export default async function PlayerDashboardPage({ searchParams }: PageProps) {
       console.warn('Dashboard getPlayerTournaments error:', err);
       return { data: [], error: 'Failed to load tournaments' };
     }),
-    getPlayerMatches(supabase, user.id).catch((err) => {
+    getPlayerMatches(supabase, user.id, { bypassCache: true }).catch((err) => {
       console.warn('Dashboard getPlayerMatches error:', err);
       return { data: [], error: 'Failed to load matches' };
     }),
@@ -86,12 +87,10 @@ export default async function PlayerDashboardPage({ searchParams }: PageProps) {
   const verificationStatus = profile?.efootball_verification_status || 'pending';
   const isVerified = profile?.efootball_id_verified === true || verificationStatus === 'verified';
 
-  // Extract upcoming/live matches
-  const liveMatches = matches.filter((m) => m.isLive);
+  // Extract upcoming/live matches (never show completed matches in active overview)
+  const liveMatches = matches.filter((m) => m.isLive && !isCompletedMatchStatus(m.status));
   const upcomingMatches = matches.filter(
-    (m) =>
-      !m.isLive &&
-      !['completed', 'walkover', 'forfeited', 'cancelled'].includes((m.status || '').toLowerCase())
+    (m) => !m.isLive && !isCompletedMatchStatus(m.status)
   );
   const displayUpcomingMatches = [...liveMatches, ...upcomingMatches].slice(0, 3);
 

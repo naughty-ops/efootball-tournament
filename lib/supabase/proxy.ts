@@ -91,6 +91,11 @@ export async function updateSession(request: NextRequest) {
       return applySecurityHeaders(NextResponse.rewrite(url, { status: 404 }));
     }
     if (isDashboardRoute) {
+      if (request.headers.has('next-action')) {
+        return applySecurityHeaders(
+          NextResponse.json({ error: 'Authentication required.' }, { status: 401 })
+        );
+      }
       const url = request.nextUrl.clone();
       url.pathname = '/auth/login';
       url.searchParams.set('next', pathname);
@@ -132,7 +137,7 @@ export async function updateSession(request: NextRequest) {
     const timeoutPromise = new Promise<{ data: { user: null }; error: Error }>((resolve) => {
       timeoutId = setTimeout(() => {
         resolve({ data: { user: null }, error: new Error('Auth verification timeout') });
-      }, 4000);
+      }, 10000);
     });
 
     const authResult = await Promise.race([
@@ -190,6 +195,11 @@ export async function updateSession(request: NextRequest) {
   // 3. Guard /dashboard/* routes:
   if (isDashboardRoute) {
     if (!user) {
+      if (request.headers.has('next-action')) {
+        return applySecurityHeaders(
+          NextResponse.json({ error: 'Authentication required.' }, { status: 401 })
+        );
+      }
       const url = request.nextUrl.clone();
       url.pathname = '/auth/login';
       url.searchParams.set('next', pathname);

@@ -47,3 +47,45 @@ export function isKnockoutMatch(ctx: MatchClassificationContext): boolean {
 export function isLeagueOrGroupMatch(ctx: MatchClassificationContext): boolean {
   return !isKnockoutMatch(ctx);
 }
+
+export const ACTIVE_TOURNAMENT_MATCH_STATUSES = [
+  'live', 'LIVE',
+  'pending', 'PENDING',
+  'ready', 'READY',
+  'scheduled', 'SCHEDULED',
+  'waiting_for_players', 'WAITING_FOR_PLAYERS',
+  'in_progress', 'IN_PROGRESS',
+  'awaiting_result', 'AWAITING_RESULT',
+  'result_verification', 'RESULT_VERIFICATION',
+  'under_review', 'UNDER_REVIEW',
+  'disputed', 'DISPUTED',
+  'result_pending_admin', 'RESULT_PENDING_ADMIN',
+  'admin_review', 'ADMIN_REVIEW',
+] as const;
+
+export const COMPLETED_TOURNAMENT_MATCH_STATUSES = [
+  'completed', 'COMPLETED',
+  'walkover', 'WALKOVER',
+  'forfeited', 'FORFEITED',
+  'cancelled', 'CANCELLED',
+] as const;
+
+const COMPLETED_STATUS_SET = new Set<string>(
+  COMPLETED_TOURNAMENT_MATCH_STATUSES.map((s) => s.toLowerCase())
+);
+
+const LIVE_STATUS_SET = new Set<string>([
+  'live',
+  'in_progress',
+  'waiting_for_players',
+  'awaiting_result',
+  'result_verification',
+]);
+
+export function isCompletedMatchStatus(status?: string | null): boolean {
+  return COMPLETED_STATUS_SET.has((status || '').toLowerCase());
+}
+
+export function isLiveMatchStatus(status?: string | null): boolean {
+  return LIVE_STATUS_SET.has((status || '').toLowerCase());
+}

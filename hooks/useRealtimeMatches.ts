@@ -25,6 +25,7 @@ export interface UseRealtimeMatchesOptions {
 
 interface SharedChannelEntry {
   channel: RealtimeChannel;
+  tournamentChannel?: RealtimeChannel;
   refCount: number;
   status: RealtimeConnectionStatus;
   hasConnectedOnce: boolean;
@@ -190,6 +191,8 @@ export function useRealtimeMatches(
       };
 
       try {
+        // Bind public.matches on its own dedicated channel so an unpublished table never
+        // suppresses WAL-RUS postgres_changes delivery for matches.
         const channel = supabase
           .channel(canonicalTopic)
           .on(
@@ -204,22 +207,6 @@ export function useRealtimeMatches(
               notifySubscribers({
                 ...payload,
                 table: 'matches',
-                schema: 'public',
-              } as RealtimePayload);
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'tournaments',
-              ...(tournamentFilter ? { filter: tournamentFilter } : {}),
-            },
-            (payload) => {
-              notifySubscribers({
-                ...payload,
-                table: 'tournaments',
                 schema: 'public',
               } as RealtimePayload);
             }
@@ -255,7 +242,28 @@ export function useRealtimeMatches(
             }
           });
 
+        const tournamentChannel = supabase
+          .channel(`${canonicalTopic}:t`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'tournaments',
+              ...(tournamentFilter ? { filter: tournamentFilter } : {}),
+            },
+            (payload) => {
+              notifySubscribers({
+                ...payload,
+                table: 'tournaments',
+                schema: 'public',
+              } as RealtimePayload);
+            }
+          )
+          .subscribe();
+
         entry.channel = channel;
+        entry.tournamentChannel = tournamentChannel;
       } catch (err) {
         if (process.env.NODE_ENV === 'development') {
           console.warn('[Realtime matches subscription error]:', err);
@@ -282,6 +290,9 @@ export function useRealtimeMatches(
           const supabase = createClient();
           if (currentEntry.channel) {
             supabase.removeChannel(currentEntry.channel).catch(() => {});
+          }
+          if (currentEntry.tournamentChannel) {
+            supabase.removeChannel(currentEntry.tournamentChannel).catch(() => {});
           }
         } catch {
           // Silent cleanup

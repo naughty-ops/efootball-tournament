@@ -6,7 +6,11 @@ import { createClient, getAuthenticatedUser } from '@/lib/supabase/server';
 import { Button } from '@/components/ui/button';
 import PlayerDashboardSwipeWrapper from '@/components/dashboard/PlayerDashboardSwipeWrapper';
 import CompetitionMatchesHub from '@/components/competition/CompetitionMatchesHub';
-import { getPlayerProfile, getPlayerMatches } from '@/services/playerDashboardService';
+import {
+  getPlayerProfile,
+  getPlayerActiveMatches,
+  getPlayerMatchHistory,
+} from '@/services/playerDashboardService';
 import {
   getActiveOneVsOneCards,
   checkUserEligibility,
@@ -42,7 +46,8 @@ export default async function PlayerMatchesPage({ searchParams }: PlayerMatchesP
   // Execute independent queries concurrently using Promise.all
   const [
     profile,
-    matchesResult,
+    activeMatchesResult,
+    historyMatchesResult,
     cardsResult,
     isEligible,
     active1v1Match,
@@ -53,7 +58,8 @@ export default async function PlayerMatchesPage({ searchParams }: PlayerMatchesP
     walletRecord,
   ] = await Promise.all([
     getPlayerProfile(supabase, user.id, user).catch(() => null),
-    getPlayerMatches(supabase, user.id).catch(() => ({ data: [], error: null })),
+    getPlayerActiveMatches(supabase, user.id, { bypassCache: true }).catch(() => ({ data: [], error: 'Failed to load active matches.' })),
+    getPlayerMatchHistory(supabase, user.id, { bypassCache: true }).catch(() => ({ data: [], error: 'Failed to load match history.' })),
     getActiveOneVsOneCards(supabase).catch(() => ({ data: [], error: null })),
     checkUserEligibility(supabase, user.id).catch(() => false),
     getUserActiveOneVsOneMatch(supabase, user.id).catch(() => null),
@@ -81,9 +87,12 @@ export default async function PlayerMatchesPage({ searchParams }: PlayerMatchesP
   ]);
 
   const fullName = profile?.display_name || user.user_metadata?.full_name || 'Player';
-  const safeTournamentMatches = matchesResult?.data || [];
+  const safeActiveMatches = activeMatchesResult?.data || [];
+  const safeTournamentHistory = historyMatchesResult?.data || [];
+  const matchesFetchError = activeMatchesResult?.error || historyMatchesResult?.error || null;
   const safeCards = cardsResult?.data || [];
   const safeHistory = history1v1Result?.data || [];
+  const history1v1Error = history1v1Result?.error || null;
   const safeWaitingMatches = waitingMatchesResult?.data || [];
   const safeLeaderboard = leaderboardResult?.data || [];
   const availableBalanceInr = walletRecord?.data?.available_balance_paise
@@ -122,12 +131,14 @@ export default async function PlayerMatchesPage({ searchParams }: PlayerMatchesP
           </div>
 
           <CompetitionMatchesHub
-            initialMatches={safeTournamentMatches}
+            initialActiveMatches={safeActiveMatches}
+            initialHistoryMatches={safeTournamentHistory}
             userDisplayName={fullName}
-            initialError={matchesResult?.error || null}
+            initialError={matchesFetchError}
             cards={safeCards}
             active1v1Match={active1v1Match}
             history1v1Matches={safeHistory}
+            history1v1Error={history1v1Error}
             arenaStats={arenaStats}
             isEligible={isEligible}
             currentUserId={user.id}

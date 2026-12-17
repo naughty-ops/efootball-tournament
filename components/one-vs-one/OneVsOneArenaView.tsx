@@ -58,6 +58,7 @@ interface OneVsOneArenaViewProps {
   cards: OneVsOneCard[];
   initialActiveMatch: OneVsOneMatchDetail | null;
   historyMatches: OneVsOneMatchDetail[];
+  historyError?: string | null;
   stats: OneVsOneArenaStats;
   isEligible: boolean;
   currentUserId: string;
@@ -71,6 +72,7 @@ export default function OneVsOneArenaView({
   cards,
   initialActiveMatch,
   historyMatches,
+  historyError = null,
   stats,
   isEligible,
   currentUserId,
@@ -87,6 +89,8 @@ export default function OneVsOneArenaView({
   const [arenaModeTab, setArenaModeTab] = useState<'1v1' | 'super4' | 'super8' | 'history'>('1v1');
   const [availableMatches, setAvailableMatches] = useState<AvailableWaitingMatch[]>(initialAvailableMatches);
   const [liveHistory, setLiveHistory] = useState<OneVsOneMatchDetail[]>(historyMatches);
+  const [liveHistoryError, setLiveHistoryError] = useState<string | null>(historyError);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isCancellingFromLobby, setIsCancellingFromLobby] = useState(false);
 
   // UI state
@@ -141,6 +145,10 @@ export default function OneVsOneArenaView({
     setLiveHistory(historyMatches);
   }, [historyMatches]);
 
+  useEffect(() => {
+    setLiveHistoryError(historyError);
+  }, [historyError]);
+
   // Handle URL deep linking (e.g. ?joinMatch=1V1-XXXX-YYYY or ?matchCode=...)
   useEffect(() => {
     const code = searchParams.get('joinMatch') || searchParams.get('matchCode');
@@ -186,13 +194,20 @@ export default function OneVsOneArenaView({
   }, []);
 
   const refreshHistory = useCallback(async () => {
+    setIsLoadingHistory(true);
     try {
       const res = await getUserMatchHistoryAction();
       if (res.success && res.data) {
         setLiveHistory(res.data);
+        setLiveHistoryError(null);
+      } else if (!res.success && res.error) {
+        setLiveHistoryError(res.error);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('[OneVsOneArenaView] Error refreshing match history:', err);
+      setLiveHistoryError(err?.message || 'Failed to load match history.');
+    } finally {
+      setIsLoadingHistory(false);
     }
   }, []);
 
@@ -253,6 +268,50 @@ export default function OneVsOneArenaView({
     userId: currentUserId,
     onUpdate: syncActiveMatch,
   });
+
+  // User-scoped Realtime listener: reconciles Active Match & Match History whenever
+  // any participation record or settlement changes (e.g. completed by opponent or admin)
+  useEffect(() => {
+    if (!currentUserId) return;
+    const supabase = createClient();
+    let isMounted = true;
+
+    const channel = supabase
+      .channel(`1v1:user:${currentUserId}:sync`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'one_vs_one_match_players',
+          filter: `user_id=eq.${currentUserId}`,
+        },
+        () => {
+          if (!isMounted) return;
+          void syncActiveMatch();
+          void refreshHistory();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'one_vs_one_settlements',
+          filter: `winner_id=eq.${currentUserId}`,
+        },
+        () => {
+          if (!isMounted) return;
+          void refreshHistory();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      isMounted = false;
+      supabase.removeChannel(channel);
+    };
+  }, [currentUserId, syncActiveMatch, refreshHistory]);
 
   // Realtime subscription for available open challenges in the lobby
   // Eliminates 12s polling while ensuring instantaneous discovery of new waiting matches
@@ -922,6 +981,9 @@ export default function OneVsOneArenaView({
               currentUserId={currentUserId}
               stats={stats}
               showStatsSummary={false}
+              isLoading={isLoadingHistory}
+              error={liveHistoryError}
+              onRetry={() => void refreshHistory()}
               title="Recent 1v1 Arena Matches"
               onExploreTiers={() => {
                 setBrowsingLobby(true);
@@ -1011,6 +1073,9 @@ export default function OneVsOneArenaView({
             currentUserId={currentUserId}
             stats={stats}
             showStatsSummary={true}
+            isLoading={isLoadingHistory}
+            error={liveHistoryError}
+            onRetry={() => void refreshHistory()}
             title="Complete 1v1 Match History"
             onExploreTiers={() => {
               setArenaModeTab('1v1');

@@ -17,13 +17,16 @@ import type {
 } from '@/types/oneVsOne';
 
 interface CompetitionMatchesHubProps {
-  initialMatches: PlayerMatchItem[];
+  initialActiveMatches?: PlayerMatchItem[];
+  initialHistoryMatches?: PlayerMatchItem[];
+  initialMatches?: PlayerMatchItem[];
   userDisplayName: string;
   initialError?: string | null;
   // 1v1 Arena Props
   cards: OneVsOneCard[];
   active1v1Match: OneVsOneMatchDetail | null;
   history1v1Matches: OneVsOneMatchDetail[];
+  history1v1Error?: string | null;
   arenaStats: OneVsOneArenaStats;
   isEligible: boolean;
   currentUserId: string;
@@ -34,12 +37,15 @@ interface CompetitionMatchesHubProps {
 }
 
 export default function CompetitionMatchesHub({
-  initialMatches,
+  initialActiveMatches,
+  initialHistoryMatches,
+  initialMatches = [],
   userDisplayName,
   initialError,
   cards,
   active1v1Match,
   history1v1Matches,
+  history1v1Error = null,
   arenaStats,
   isEligible,
   currentUserId,
@@ -51,6 +57,14 @@ export default function CompetitionMatchesHub({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+
+  const resolvedInitialActive = initialActiveMatches ?? initialMatches;
+  const resolvedInitialHistory = initialHistoryMatches ?? [];
+  const [activeTournamentCount, setActiveTournamentCount] = useState<number>(resolvedInitialActive.length);
+
+  useEffect(() => {
+    setActiveTournamentCount(resolvedInitialActive.length);
+  }, [resolvedInitialActive.length]);
 
   const [activeMode, setActiveMode] = useState<'tournaments' | '1v1'>(() => {
     const modeParam = searchParams?.get('mode');
@@ -109,7 +123,7 @@ export default function CompetitionMatchesHub({
           <Trophy className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
           <span className="truncate sm:hidden">Fixtures</span>
           <span className="hidden sm:inline whitespace-nowrap">Tournament Fixtures</span>
-          {initialMatches.length > 0 && (
+          {activeTournamentCount > 0 && (
             <span
               className={cn(
                 'px-1.5 py-0.5 text-[10px] rounded-full font-black leading-none shrink-0',
@@ -118,7 +132,7 @@ export default function CompetitionMatchesHub({
                   : 'bg-white/10 text-white/70'
               )}
             >
-              {initialMatches.length}
+              {activeTournamentCount}
             </span>
           )}
         </button>
@@ -184,15 +198,18 @@ export default function CompetitionMatchesHub({
       {/* Mode View */}
       {activeMode === 'tournaments' ? (
         <PlayerMatchesClient
-          initialMatches={initialMatches}
+          initialActiveMatches={resolvedInitialActive}
+          initialHistoryMatches={resolvedInitialHistory}
           userDisplayName={userDisplayName}
           initialError={initialError}
+          onActiveCountChange={setActiveTournamentCount}
         />
       ) : (
         <OneVsOneArenaView
           cards={cards}
           initialActiveMatch={active1v1Match}
           historyMatches={history1v1Matches}
+          historyError={history1v1Error}
           stats={arenaStats}
           isEligible={isEligible}
           currentUserId={currentUserId}
