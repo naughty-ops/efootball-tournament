@@ -257,6 +257,8 @@ export async function adminDistributePrizesAction(params: {
     }
 
     revalidatePath('/admin/payouts');
+    revalidatePath('/admin/wallet');
+    revalidatePath('/admin/finance');
     revalidatePath('/dashboard/wallet');
     revalidatePath(`/tournaments/${params.tournamentId}`);
     return { success: true, data: { awardedCount: res.awardedCount! } };
@@ -292,6 +294,8 @@ export async function adminUpdatePayoutStatusAction(params: {
     }
 
     revalidatePath('/admin/payouts');
+    revalidatePath('/admin/wallet');
+    revalidatePath('/admin/finance');
     revalidatePath('/dashboard/wallet');
     revalidatePath('/dashboard/profile');
     revalidatePath('/admin/tickets');

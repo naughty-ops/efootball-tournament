@@ -201,10 +201,15 @@ export default function PlayerPayoutsTracker({ payouts, onRedeemClick }: PlayerP
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <span>Completed {p.paidAt ? formatDate(p.paidAt) : ''}</span>
                         </span>
+                      ) : p.payoutStatus === 'REJECTED' ? (
+                        <span className="text-red-300 font-bold flex items-center gap-1">
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span>Rejected — Returned directly to wallet</span>
+                        </span>
                       ) : p.payoutStatus === 'FAILED' ? (
                         <span className="text-rose-300 font-bold flex items-center gap-1">
                           <AlertCircle className="h-3.5 w-3.5" />
-                          <span>Payment attempt failed</span>
+                          <span>Failed — Returned directly to wallet</span>
                         </span>
                       ) : isOverdue ? (
                         <span className="text-amber-300 font-bold flex items-center gap-1">
@@ -232,11 +237,21 @@ export default function PlayerPayoutsTracker({ payouts, onRedeemClick }: PlayerP
                     </div>
                   </div>
 
-                  {/* Failure / Issue Explanation if FAILED */}
-                  {p.payoutStatus === 'FAILED' && p.failureReason && (
-                    <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs">
-                      <span className="font-bold text-white">Status Note: </span>
-                      <span>{p.failureReason}</span>
+                  {/* Rejection / Failure Explanation returned directly to wallet */}
+                  {(p.payoutStatus === 'REJECTED' || p.payoutStatus === 'FAILED') && (
+                    <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs space-y-1">
+                      <div>
+                        <span className="font-bold text-white">Returned Directly to Wallet: </span>
+                        <span>
+                          ₹{Number(p.amountInr).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} was restored to your available wallet balance.
+                        </span>
+                      </div>
+                      {p.failureReason && (
+                        <div>
+                          <span className="font-bold text-white">Reason: </span>
+                          <span>{p.failureReason}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

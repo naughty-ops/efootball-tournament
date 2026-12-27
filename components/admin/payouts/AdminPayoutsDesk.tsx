@@ -24,7 +24,6 @@ import {
   AlertTriangle,
   Hourglass,
   Calendar,
-  RotateCcw,
   Copy,
   Check,
 } from 'lucide-react';
@@ -69,7 +68,7 @@ export default function AdminPayoutsDesk({
   // Payout detail / action modal state
   const [selectedPayout, setSelectedPayout] = useState<PayoutTransactionRecord | null>(null);
   const [actionType, setActionType] = useState<
-    'view_details' | 'mark_paid' | 'mark_processing' | 'mark_failed' | 'retry' | null
+    'view_details' | 'mark_paid' | 'mark_processing' | 'mark_failed' | 'reject_to_wallet' | null
   >(null);
   const [utrInput, setUtrInput] = useState('');
   const [receiptUrlInput, setReceiptUrlInput] = useState('');
@@ -139,13 +138,13 @@ export default function AdminPayoutsDesk({
           setActionLoading(false);
           return;
         }
-      } else if (actionType === 'mark_processing' || actionType === 'retry') {
+      } else if (actionType === 'mark_processing') {
         newStatus = 'PROCESSING';
-      } else if (actionType === 'mark_failed') {
-        newStatus = 'FAILED';
+      } else if (actionType === 'mark_failed' || actionType === 'reject_to_wallet') {
+        newStatus = actionType === 'reject_to_wallet' ? 'REJECTED' : 'FAILED';
         reason = reasonInput.trim();
-        if (!reason || reason.length < 5) {
-          setActionError('Please provide a mandatory explanation for marking this payout as failed.');
+        if (!reason || reason.length < 3) {
+          setActionError('Please provide a mandatory explanation (minimum 3 characters).');
           setActionLoading(false);
           return;
         }
@@ -484,7 +483,8 @@ export default function AdminPayoutsDesk({
                 <option value="APPROVED">Approved (Awaiting Transfer)</option>
                 <option value="PROCESSING">Under Processing</option>
                 <option value="PAID">Paid & Settled</option>
-                <option value="FAILED">Failed Transfers</option>
+                <option value="REJECTED">Rejected (Returned to Wallet)</option>
+                <option value="FAILED">Failed Transfers (Returned to Wallet)</option>
                 <option value="PENDING">Pending</option>
               </select>
             </div>
@@ -624,7 +624,7 @@ export default function AdminPayoutsDesk({
                               )}
 
                               {/* Record Paid */}
-                              {p.payoutStatus !== 'PAID' && (
+                              {p.payoutStatus !== 'PAID' && p.payoutStatus !== 'REJECTED' && p.payoutStatus !== 'FAILED' && (
                                 <Button
                                   size="sm"
                                   onClick={() => {
@@ -638,7 +638,23 @@ export default function AdminPayoutsDesk({
                                 </Button>
                               )}
 
-                              {/* Mark Failed */}
+                              {/* Reject & Return Directly to Wallet */}
+                              {!['PAID', 'REJECTED', 'FAILED'].includes(p.payoutStatus) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setSelectedPayout(p);
+                                    setActionType('reject_to_wallet');
+                                  }}
+                                  className="h-7 px-2 text-[11px] border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20 hover:text-red-200 font-bold cursor-pointer gap-1"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  <span>Reject</span>
+                                </Button>
+                              )}
+
+                              {/* Mark Failed (Returned to Wallet) */}
                               {p.payoutStatus === 'PROCESSING' && (
                                 <Button
                                   size="sm"
@@ -650,21 +666,6 @@ export default function AdminPayoutsDesk({
                                   className="h-7 px-2 text-[11px] text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
                                 >
                                   Mark Failed
-                                </Button>
-                              )}
-
-                              {/* Retry Failed */}
-                              {p.payoutStatus === 'FAILED' && (
-                                <Button
-                                  size="sm"
-                                  onClick={() => {
-                                    setSelectedPayout(p);
-                                    setActionType('retry');
-                                  }}
-                                  className="h-7 px-2 text-[11px] bg-amber-500 hover:bg-amber-600 text-[#08088F] font-black cursor-pointer gap-1"
-                                >
-                                  <RotateCcw className="h-3 w-3" />
-                                  Retry
                                 </Button>
                               )}
                             </div>
@@ -1012,16 +1013,20 @@ export default function AdminPayoutsDesk({
       )}
 
       {/* ============================================================ */}
-      {/* MODAL 3: MARK AS FAILED (MANDATORY REASON) */}
+      {/* MODAL 3: REJECT TO WALLET OR MARK AS FAILED (MANDATORY REASON) */}
       {/* ============================================================ */}
-      {selectedPayout && actionType === 'mark_failed' && (
+      {selectedPayout && (actionType === 'mark_failed' || actionType === 'reject_to_wallet') && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
           <div className="bg-[#0B0B7C] border-2 border-red-500/50 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl text-white space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
-                <AlertCircle className="h-5 w-5 text-rose-400" />
+                {actionType === 'reject_to_wallet' ? (
+                  <XCircle className="h-5 w-5 text-red-400" />
+                ) : (
+                  <AlertCircle className="h-5 w-5 text-rose-400" />
+                )}
                 <h3 className="text-base font-black uppercase tracking-wider text-rose-300">
-                  Mark Payout as Failed
+                  {actionType === 'reject_to_wallet' ? 'Reject Payout & Return to Wallet' : 'Mark Payout as Failed'}
                 </h3>
               </div>
               <button
@@ -1036,7 +1041,13 @@ export default function AdminPayoutsDesk({
             </div>
 
             <p className="text-xs text-white/70">
-              Marking this payout as failed preserves the player&apos;s prize balance in the wallet and notifies them. Administrators can retry later.
+              {actionType === 'reject_to_wallet'
+                ? 'Rejecting this payout immediately returns ₹' +
+                  Number(selectedPayout.amountInr).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
+                  " directly into the player's available wallet balance with an immutable PAYOUT_REVERSAL audit entry."
+                : "Marking this payout as failed immediately returns ₹" +
+                  Number(selectedPayout.amountInr).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
+                  " directly back to the player's available wallet balance and notifies them."}
             </p>
 
             {actionError && (
@@ -1051,7 +1062,11 @@ export default function AdminPayoutsDesk({
               </label>
               <textarea
                 rows={3}
-                placeholder="e.g. Beneficiary bank account returned IFSC inactive / UPI VPA rejected by receiving PSP."
+                placeholder={
+                  actionType === 'reject_to_wallet'
+                    ? 'e.g. Incorrect UPI ID / duplicate request — funds returned to wallet.'
+                    : 'e.g. Beneficiary bank account returned IFSC inactive / UPI VPA rejected by receiving PSP.'
+                }
                 value={reasonInput}
                 onChange={(e) => setReasonInput(e.target.value)}
                 className="w-full bg-black/40 border border-white/20 text-white rounded-xl p-3 text-xs outline-none focus:border-red-400"
@@ -1071,12 +1086,12 @@ export default function AdminPayoutsDesk({
                 Cancel
               </Button>
               <Button
-                disabled={actionLoading || reasonInput.trim().length < 5}
+                disabled={actionLoading || reasonInput.trim().length < 3}
                 onClick={handleUpdateStatus}
                 className="bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-xl gap-2"
               >
                 {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlertCircle className="h-4 w-4" />}
-                Confirm Failed Status
+                {actionType === 'reject_to_wallet' ? 'Reject & Credit Wallet' : 'Confirm Failed Status'}
               </Button>
             </div>
           </div>

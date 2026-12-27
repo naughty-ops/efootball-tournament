@@ -2088,17 +2088,17 @@ export async function updatePayoutStatus(params: {
     }
   } else if (params.newStatus === 'REJECTED' || params.newStatus === 'FAILED') {
     const reason = params.failureReason?.trim();
-    if (!reason) {
-      return { success: false, error: 'A mandatory explanation reason is required when rejecting or failing a payout.' };
+    if (!reason || reason.length < 3) {
+      return { success: false, error: 'A mandatory explanation reason (min 3 chars) is required when rejecting or failing a payout.' };
     }
   }
 
   // Call atomic stored procedure which safely manages:
-  // - Deducting locked balance on PAID
-  // - Restoring locked balance to available on REJECTED / FAILED
-  // - Idempotent ledger entry insertion
+  // - Deducting locked redemption balance on PAID (never altering locked funds for direct prizes)
+  // - Returning payout funds directly to available_balance_paise on REJECTED / FAILED
+  // - Idempotent PAYOUT_REVERSAL / PAYOUT_COMPLETED ledger insertion
   // - Synchronizing support_tickets status
-  // - Recording immutable financial audit logs
+  // - Recording immutable financial & admin audit logs
   // - Dispatching player notifications
   const { data: rpcData, error: rpcErr } = await (adminClient.rpc as any)('admin_finalize_payout_status', {
     p_payout_id: params.payoutId,
@@ -2107,6 +2107,7 @@ export async function updatePayoutStatus(params: {
     p_failure_reason: params.failureReason?.trim() || null,
     p_receipt_url: params.receiptUrl?.trim() || null,
     p_admin_notes: null,
+    p_admin_id: params.adminUserId || null,
   });
 
   if (rpcErr) {
@@ -2118,6 +2119,7 @@ export async function updatePayoutStatus(params: {
     return { success: false, error: rpcData.message || 'Failed to update payout status.' };
   }
 
+  invalidateWalletCache(payout.player_id);
   return { success: true };
 }
 
