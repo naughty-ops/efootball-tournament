@@ -34,12 +34,10 @@ import type {
   OneVsOneMatchDetail,
   OneVsOneArenaStats,
   AvailableWaitingMatch,
-  ArenaLeaderboardEntry,
 } from '@/types/oneVsOne';
 import OneVsOneCardGrid from './OneVsOneCardGrid';
 import OneVsOneWaitingQueue from './OneVsOneWaitingQueue';
 import OneVsOneMatchRoom from './OneVsOneMatchRoom';
-import ArenaLeaderboard from './ArenaLeaderboard';
 import JoinMatchModal from './JoinMatchModal';
 import ShareMatchModal from './ShareMatchModal';
 import OneVsOneEligibilityModal from './OneVsOneEligibilityModal';
@@ -65,7 +63,6 @@ interface OneVsOneArenaViewProps {
   userAvailableBalanceInr: number;
   userDisplayName?: string;
   initialAvailableMatches?: AvailableWaitingMatch[];
-  initialLeaderboard?: ArenaLeaderboardEntry[];
 }
 
 export default function OneVsOneArenaView({
@@ -79,7 +76,6 @@ export default function OneVsOneArenaView({
   userAvailableBalanceInr,
   userDisplayName = 'Player',
   initialAvailableMatches = [],
-  initialLeaderboard = [],
 }: OneVsOneArenaViewProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -1084,11 +1080,6 @@ export default function OneVsOneArenaView({
           />
         </div>
       )}
-
-      {/* 9. COMPETITIVE ARENA LEADERBOARD */}
-      <div className="pt-6 border-t border-white/15">
-        <ArenaLeaderboard initialEntries={initialLeaderboard} />
-      </div>
 
       {/* Join Match Modal */}
       {showJoinModal && (

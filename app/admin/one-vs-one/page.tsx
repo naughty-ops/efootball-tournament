@@ -1,11 +1,11 @@
 import React from 'react';
-import { redirect, notFound } from 'next/navigation';
-import { requireAdmin } from '@/lib/auth/server';
-import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
+import { notFound } from 'next/navigation';
+import { requireAllowedAdminRoles } from '@/lib/auth/server';
+import { getAdminOrAuthClient } from '@/lib/supabase/server';
 import AdminTopNav from '@/components/admin/AdminTopNav';
 import AdminOneVsOneDesk from '@/components/admin/one-vs-one/AdminOneVsOneDesk';
 import {
-  getAdminArenaOverview,
+  getAdminOneVsOneControlData,
   getAllOneVsOneCardsForAdmin,
   getAllOneVsOneSettlementsForAdmin,
   getOneVsOneCreditRecoveryTickets,
@@ -22,95 +22,29 @@ export const metadata: Metadata = {
 export default async function AdminOneVsOnePage() {
   let adminUser: any = null;
   try {
-    const authResult = await requireAdmin();
+    const authResult = await requireAllowedAdminRoles([
+      'super_admin',
+      'admin',
+      'moderator',
+      'finance_admin',
+    ]);
     adminUser = authResult.user;
   } catch {
     notFound();
   }
 
-  const supabase = await createClient();
+  // Server-authorized admin client so all allowed admin roles (including finance_admin)
+  // retrieve complete fixtures and player profile metadata without RLS gaps.
+  const adminClient = await getAdminOrAuthClient();
 
-  const [overview, cardsResult, matchesQuery, disputesQuery, settlementsResult, creditTicketsResult] = await Promise.all([
-    getAdminArenaOverview(supabase),
-    getAllOneVsOneCardsForAdmin(supabase),
-    supabase
-      .from('one_vs_one_matches')
-      .select(`
-        *,
-        card:one_vs_one_cards(*),
-        players:one_vs_one_match_players(
-          id,
-          user_id,
-          player_position,
-          profile:profiles(id, display_name, efootball_id, avatar_url)
-        )
-      `)
-      .order('created_at', { ascending: false })
-      .limit(50),
-    supabase
-      .from('one_vs_one_disputes')
-      .select(`
-        *,
-        match:one_vs_one_matches(
-          id,
-          match_code,
-          status,
-          players:one_vs_one_match_players(
-            id,
-            user_id,
-            player_position,
-            profile:profiles(id, display_name, efootball_id)
-          ),
-          results:one_vs_one_results(*)
-        )
-      `)
-      .in('status', ['open', 'under_review'])
-      .order('created_at', { ascending: false }),
-    getAllOneVsOneSettlementsForAdmin(supabase, { limit: 100 }),
-    getOneVsOneCreditRecoveryTickets(supabase),
+  const [controlData, cardsResult, settlementsResult, creditTicketsResult] = await Promise.all([
+    getAdminOneVsOneControlData(adminClient, { terminalLimit: 100 }),
+    getAllOneVsOneCardsForAdmin(adminClient),
+    getAllOneVsOneSettlementsForAdmin(adminClient, { limit: 100 }),
+    getOneVsOneCreditRecoveryTickets(adminClient),
   ]);
 
-  const storageClient = await getAdminOrAuthClient();
-  const signProofUrl = async (path?: string | null): Promise<string | null> => {
-    if (!path) return null;
-    if (path.startsWith('http')) return path;
-    try {
-      const { data } = await storageClient.storage.from('payment-proofs').createSignedUrl(path, 7200);
-      return data?.signedUrl || null;
-    } catch {
-      return null;
-    }
-  };
-
   const cards = cardsResult.data || [];
-  const recentMatches = (matchesQuery.data || []).map((m: any) => ({
-    ...m,
-    players: m.players || [],
-  }));
-  const openDisputes = await Promise.all(
-    (disputesQuery.data || []).map(async (d: any) => {
-      const rawResult = d.match?.results
-        ? Array.isArray(d.match.results)
-          ? d.match.results[0]
-          : d.match.results
-        : null;
-      const evidenceSignedUrl = await signProofUrl(d.evidence_url);
-      if (rawResult) {
-        rawResult.screenshot_signed_url = await signProofUrl(rawResult.screenshot_url);
-        rawResult.opponent_screenshot_signed_url = await signProofUrl(rawResult.opponent_screenshot_url);
-      }
-      return {
-        ...d,
-        evidence_signed_url: evidenceSignedUrl,
-        match: d.match
-          ? {
-              ...d.match,
-              result: rawResult || null,
-            }
-          : undefined,
-      };
-    })
-  );
   const settlements = settlementsResult.data || [];
   const creditTickets = creditTicketsResult.data || [];
 
@@ -129,12 +63,14 @@ export default async function AdminOneVsOnePage() {
         </div>
 
         <AdminOneVsOneDesk
-          overview={overview}
+          overview={controlData.overview}
           cards={cards}
-          recentMatches={recentMatches}
-          openDisputes={openDisputes}
+          recentMatches={controlData.matches}
+          openDisputes={controlData.openDisputes}
           settlements={settlements}
           creditTickets={creditTickets}
+          matchesLoadError={controlData.matchesLoadError}
+          diagnosticWarning={controlData.diagnosticWarning}
         />
       </main>
     </div>

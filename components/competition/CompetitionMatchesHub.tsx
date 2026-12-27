@@ -13,7 +13,6 @@ import type {
   OneVsOneMatchDetail,
   OneVsOneArenaStats,
   AvailableWaitingMatch,
-  ArenaLeaderboardEntry,
 } from '@/types/oneVsOne';
 
 interface CompetitionMatchesHubProps {
@@ -33,7 +32,6 @@ interface CompetitionMatchesHubProps {
   availableBalanceInr: number;
   initialMode?: 'tournaments' | '1v1';
   initialAvailableMatches?: AvailableWaitingMatch[];
-  initialLeaderboard?: ArenaLeaderboardEntry[];
 }
 
 export default function CompetitionMatchesHub({
@@ -52,7 +50,6 @@ export default function CompetitionMatchesHub({
   availableBalanceInr,
   initialMode = 'tournaments',
   initialAvailableMatches = [],
-  initialLeaderboard = [],
 }: CompetitionMatchesHubProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -216,7 +213,6 @@ export default function CompetitionMatchesHub({
           userAvailableBalanceInr={availableBalanceInr}
           userDisplayName={userDisplayName}
           initialAvailableMatches={initialAvailableMatches}
-          initialLeaderboard={initialLeaderboard}
         />
       )}
     </div>

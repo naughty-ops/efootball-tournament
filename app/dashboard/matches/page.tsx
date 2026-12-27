@@ -18,7 +18,6 @@ import {
   getUserOneVsOneMatchHistory,
   getUserArenaStats,
   getAvailableWaitingMatches,
-  getArenaLeaderboard,
 } from '@/services/oneVsOneService';
 import type { Metadata } from 'next';
 
@@ -54,7 +53,6 @@ export default async function PlayerMatchesPage({ searchParams }: PlayerMatchesP
     history1v1Result,
     arenaStats,
     waitingMatchesResult,
-    leaderboardResult,
     walletRecord,
   ] = await Promise.all([
     getPlayerProfile(supabase, user.id, user).catch(() => null),
@@ -72,7 +70,6 @@ export default async function PlayerMatchesPage({ searchParams }: PlayerMatchesP
       winRate: 0,
     })),
     getAvailableWaitingMatches(supabase, user.id).catch(() => ({ data: [], error: null })),
-    getArenaLeaderboard(supabase).catch(() => ({ data: [], error: null })),
     (async () => {
       try {
         const res = await (supabase.from('player_wallets') as any)
@@ -94,7 +91,6 @@ export default async function PlayerMatchesPage({ searchParams }: PlayerMatchesP
   const safeHistory = history1v1Result?.data || [];
   const history1v1Error = history1v1Result?.error || null;
   const safeWaitingMatches = waitingMatchesResult?.data || [];
-  const safeLeaderboard = leaderboardResult?.data || [];
   const availableBalanceInr = walletRecord?.data?.available_balance_paise
     ? Number(walletRecord.data.available_balance_paise) / 100
     : 0;
@@ -145,7 +141,6 @@ export default async function PlayerMatchesPage({ searchParams }: PlayerMatchesP
             availableBalanceInr={availableBalanceInr}
             initialMode={initialMode}
             initialAvailableMatches={safeWaitingMatches}
-            initialLeaderboard={safeLeaderboard}
           />
         </PlayerDashboardSwipeWrapper>
       </main>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Flame,
@@ -35,6 +35,8 @@ import {
   adminRetrySettlementAction,
   adminManualSettlementCorrectionAction,
 } from '@/app/actions/oneVsOneActions';
+import { OneVsOneMatchAuthorityModal } from '@/components/admin/one-vs-one/OneVsOneMatchAuthorityModal';
+import { createClient } from '@/lib/supabase/client';
 
 interface AdminOneVsOneDeskProps {
   overview: {
@@ -51,6 +53,46 @@ interface AdminOneVsOneDeskProps {
   openDisputes: (OneVsOneDispute & { match?: OneVsOneMatchDetail })[];
   settlements?: OneVsOneSettlement[];
   creditTickets?: any[];
+  matchesLoadError?: string | null;
+  diagnosticWarning?: string | null;
+}
+
+const ACTIVE_ROOM_STATUS_SET = new Set<string>([
+  'matched',
+  'room_submitted',
+  'ready',
+  'in_progress',
+  'result_submitted',
+  'paused',
+]);
+
+const MATCH_STATUS_LABELS: Record<string, string> = {
+  all: 'All Fixtures',
+  active: 'Active Rooms',
+  waiting: 'Waiting for Opponent',
+  matched: 'Matched',
+  room_submitted: 'Room Created',
+  ready: 'Room Active',
+  in_progress: 'Live',
+  result_submitted: 'Score Submitted',
+  disputed: 'Disputed',
+  paused: 'Paused',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+  expired: 'Expired',
+  void: 'Refunded / Void',
+};
+
+function getRoomStatusLabel(m: OneVsOneMatchDetail): string {
+  if (m.status === 'cancelled' || m.status === 'expired' || m.status === 'void') return 'Closed';
+  if (m.status === 'completed') return m.room_id ? 'Completed' : 'No Room';
+  if (m.status === 'paused') return 'Paused';
+  if (m.status === 'in_progress' || m.status === 'ready' || m.status === 'result_submitted') {
+    return m.room_id ? 'Room Active' : 'Active (No Room ID)';
+  }
+  if (m.status === 'room_submitted' || m.room_id) return 'Room Created';
+  if (m.status === 'matched') return 'Awaiting Room';
+  return 'Waiting Queue';
 }
 
 export default function AdminOneVsOneDesk({
@@ -60,8 +102,36 @@ export default function AdminOneVsOneDesk({
   openDisputes,
   settlements = [],
   creditTickets = [],
+  matchesLoadError = null,
+  diagnosticWarning = null,
 }: AdminOneVsOneDeskProps) {
   const router = useRouter();
+  useEffect(() => {
+    const supabase = createClient();
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        router.refresh();
+      }, 150);
+    };
+
+    const channel = supabase
+      .channel('admin-1v1-desk-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'one_vs_one_matches' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'one_vs_one_match_players' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'one_vs_one_results' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'one_vs_one_disputes' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'one_vs_one_settlements' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'one_vs_one_cards' }, scheduleRefresh)
+      .subscribe();
+
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      supabase.removeChannel(channel);
+    };
+  }, [router]);
+
   const [activeTab, setActiveTab] = useState<'matches' | 'cards' | 'disputes' | 'settlements' | 'tickets'>('matches');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -80,6 +150,8 @@ export default function AdminOneVsOneDesk({
   // Dispute resolution state
   const [resolvingDisputeId, setResolvingDisputeId] = useState<string | null>(null);
   const [selectedWinnerId, setSelectedWinnerId] = useState<string>('');
+  const [disputeScoreOne, setDisputeScoreOne] = useState<string>('');
+  const [disputeScoreTwo, setDisputeScoreTwo] = useState<string>('');
   const [adminNotes, setAdminNotes] = useState('');
   const [isResolving, setIsResolving] = useState(false);
   const [disputeError, setDisputeError] = useState<string | null>(null);
@@ -100,6 +172,7 @@ export default function AdminOneVsOneDesk({
 
   // Inspect Modal
   const [inspectingSettlement, setInspectingSettlement] = useState<OneVsOneSettlement | null>(null);
+  const [authorityMatch, setAuthorityMatch] = useState<OneVsOneMatchDetail | null>(null);
 
   const openCreateCardModal = () => {
     setEditingCard(null);
@@ -147,7 +220,17 @@ export default function AdminOneVsOneDesk({
 
   const handleResolveDispute = async (disputeId: string) => {
     if (!selectedWinnerId) {
-      setDisputeError('Please select a winner');
+      setDisputeError('Please select a winner or Draw outcome');
+      return;
+    }
+
+    const parsedOne = disputeScoreOne.trim() === '' ? undefined : parseInt(disputeScoreOne, 10);
+    const parsedTwo = disputeScoreTwo.trim() === '' ? undefined : parseInt(disputeScoreTwo, 10);
+    if (
+      (parsedOne !== undefined && (!Number.isInteger(parsedOne) || parsedOne < 0)) ||
+      (parsedTwo !== undefined && (!Number.isInteger(parsedTwo) || parsedTwo < 0))
+    ) {
+      setDisputeError('Reviewed scores must be valid non-negative integers.');
       return;
     }
 
@@ -156,8 +239,10 @@ export default function AdminOneVsOneDesk({
 
     const res = await adminResolveDisputeAction({
       disputeId,
-      winnerId: selectedWinnerId,
+      winnerId: selectedWinnerId === 'DRAW' ? null : selectedWinnerId,
       adminNotes: adminNotes.trim(),
+      playerOneScore: parsedOne,
+      playerTwoScore: parsedTwo,
     });
 
     setIsResolving(false);
@@ -227,15 +312,41 @@ export default function AdminOneVsOneDesk({
   };
 
   const filteredMatches = recentMatches.filter((m) => {
-    if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+    if (statusFilter === 'active') {
+      if (!ACTIVE_ROOM_STATUS_SET.has(m.status)) return false;
+    } else if (statusFilter !== 'all' && m.status !== statusFilter) {
+      return false;
+    }
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchCode = m.match_code.toLowerCase();
+      const q = searchQuery.toLowerCase().trim();
+      const matchCode = (m.match_code || '').toLowerCase();
+      const matchId = (m.id || '').toLowerCase();
+      const roomId = (m.room_id || '').toLowerCase();
       const cardName = (m.card?.name || '').toLowerCase();
-      return matchCode.includes(q) || cardName.includes(q);
+      const playerHit = (m.players || []).some(
+        (p) =>
+          (p.profile?.display_name || '').toLowerCase().includes(q) ||
+          (p.profile?.efootball_id || '').toLowerCase().includes(q) ||
+          (p.user_id || '').toLowerCase().includes(q)
+      );
+      return (
+        matchCode.includes(q) ||
+        matchId.includes(q) ||
+        roomId.includes(q) ||
+        cardName.includes(q) ||
+        playerHit
+      );
     }
     return true;
   });
+
+  const retrievableActiveFixturesCount = recentMatches.filter((m) => ACTIVE_ROOM_STATUS_SET.has(m.status)).length;
+  const activeDiagnosticAlert =
+    diagnosticWarning ||
+    matchesLoadError ||
+    (overview.activeMatches > 0 && retrievableActiveFixturesCount === 0
+      ? `Live Monitor reports ${overview.activeMatches} active room(s), but their fixture details could not be loaded.`
+      : null);
 
   const filteredSettlements = settlements.filter((s) => {
     if (settlementFilter !== 'all' && s.status !== settlementFilter) return false;
@@ -358,84 +469,248 @@ export default function AdminOneVsOneDesk({
       {/* ======================================================================= */}
       {activeTab === 'matches' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="relative w-full sm:w-72">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="relative w-full lg:w-80 shrink-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40" />
               <Input
-                placeholder="Search match code, tier..."
+                placeholder="Search match code, match ID, room ID, player..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9 bg-[#0B0B24] border-white/10 text-white rounded-xl text-xs"
               />
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto">
-              {['all', 'waiting', 'matched', 'room_submitted', 'ready', 'in_progress', 'result_submitted', 'completed', 'disputed'].map((status) => (
+            <div className="flex items-center gap-2 w-full overflow-x-auto pb-1">
+              {[
+                'all',
+                'active',
+                'waiting',
+                'matched',
+                'room_submitted',
+                'ready',
+                'in_progress',
+                'result_submitted',
+                'disputed',
+                'paused',
+                'completed',
+                'cancelled',
+                'expired',
+                'void',
+              ].map((status) => (
                 <button
                   key={status}
                   onClick={() => setStatusFilter(status)}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-bold uppercase transition-all whitespace-nowrap cursor-pointer ${
                     statusFilter === status
-                      ? 'bg-white/20 text-white'
-                      : 'bg-[#0B0B24] text-white/50 hover:text-white'
+                      ? 'bg-[#00E676] text-[#050515]'
+                      : 'bg-[#0B0B24] text-white/60 hover:text-white border border-white/5'
                   }`}
                 >
-                  {status.replace('_', ' ')}
+                  {MATCH_STATUS_LABELS[status] || status.replace('_', ' ')}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="space-y-2.5">
+          {activeDiagnosticAlert && (
+            <Card className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/40 text-amber-200 flex items-start gap-3">
+              <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+              <div className="text-xs space-y-1">
+                <p className="font-black uppercase tracking-wider text-amber-300">
+                  Live Monitor Diagnostic Warning
+                </p>
+                <p>{activeDiagnosticAlert}</p>
+              </div>
+            </Card>
+          )}
+
+          <div className="space-y-3">
             {filteredMatches.length === 0 ? (
-              <Card className="p-8 text-center bg-[#0B0B24] border border-white/10 rounded-2xl text-white/50 text-xs">
-                No fixtures found matching filter.
-              </Card>
+              activeDiagnosticAlert && recentMatches.length === 0 ? null : (
+                <Card className="p-8 text-center bg-[#0B0B24] border border-white/10 rounded-2xl text-white/60 text-xs">
+                  {statusFilter === 'all' && !searchQuery.trim()
+                    ? 'No 1v1 fixtures recorded yet.'
+                    : 'No fixtures found matching filter.'}
+                </Card>
+              )
             ) : (
-              filteredMatches.map((m) => (
-                <Card
-                  key={m.id}
-                  className="rounded-2xl bg-[#0B0B24] border border-white/10 p-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 shadow-md hover:border-white/20 transition-all min-w-0"
-                >
-                  <div className="flex items-start sm:items-center gap-3 min-w-0">
-                    <div className="h-10 w-10 shrink-0 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center font-display font-black text-xs text-[#00E676]">
-                      1v1
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-white break-all">{m.match_code}</span>
-                        <span className="text-[10px] font-bold text-[#00E676] bg-[#00E676]/10 px-2 py-0.5 rounded-full uppercase">
-                          {m.card?.name || 'Standard'}
-                        </span>
+              filteredMatches.map((m) => {
+                const p1 = m.players?.find((p) => p.player_position === 1) || m.players?.[0];
+                const p2 = m.players?.find((p) => p.player_position === 2) || m.players?.[1];
+                const winnerUserId = m.settlement?.winner_id || m.result?.claimed_winner_id || null;
+                const winnerPlayer = winnerUserId
+                  ? m.players?.find((p) => p.user_id === winnerUserId)
+                  : null;
+                const winnerLabel = winnerUserId
+                  ? winnerPlayer?.profile?.display_name ||
+                    winnerPlayer?.profile?.efootball_id ||
+                    winnerUserId
+                  : m.status === 'completed'
+                  ? 'Draw / Refunded'
+                  : 'Pending';
+                const roomStatusLabel = getRoomStatusLabel(m);
+                const startOrMatchedAt = m.started_at || m.matched_at;
+                const lastActivityAt = m.last_activity_at || m.updated_at || m.created_at;
+
+                return (
+                  <Card
+                    key={m.id}
+                    className="rounded-2xl bg-[#0B0B24] border border-white/10 p-4 text-white space-y-3 shadow-md hover:border-white/20 transition-all min-w-0"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="h-10 w-10 shrink-0 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center font-display font-black text-xs text-[#00E676]">
+                          1v1
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-white break-all">{m.match_code}</span>
+                            <span className="text-[10px] font-bold text-[#00E676] bg-[#00E676]/10 px-2 py-0.5 rounded-full uppercase">
+                              {m.card?.name || 'Standard'}
+                            </span>
+                            <span className="text-[10px] font-bold text-white/80 bg-white/5 border border-white/10 px-2 py-0.5 rounded-full">
+                              Entry ₹{m.card?.entry_amount ?? 0} • Prize ₹{m.card?.advertised_payout ?? 0}
+                            </span>
+                            <span className="text-[10px] font-bold uppercase text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-full">
+                              {m.match_mode}
+                            </span>
+                          </div>
+                          <p className="text-[10px] font-mono text-white/45 break-all">
+                            Match ID: {m.id} • Room ID: <span className="text-white/80 font-bold">{m.room_id || 'Not created'}</span> ({roomStatusLabel})
+                          </p>
+                        </div>
                       </div>
-                      <span className="text-[11px] text-white/50 block mt-0.5 break-words">
-                        Created {new Date(m.created_at).toLocaleTimeString()} • Room: {m.room_id || 'Not set'}
-                        {m.players && m.players.length > 0 && (
-                          <span className="text-emerald-300/90 font-medium ml-1">
-                            • Players: {m.players.map((p: any) => p.profile?.display_name || p.profile?.efootball_id || 'Player').join(' vs ')}
+
+                      <div className="flex items-center gap-2 flex-wrap shrink-0">
+                        <span
+                          className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${
+                            m.status === 'in_progress' || m.status === 'ready' || m.status === 'room_submitted'
+                              ? 'bg-[#00E676] text-[#050515]'
+                              : m.status === 'matched' || m.status === 'result_submitted'
+                              ? 'bg-cyan-400 text-[#050515]'
+                              : m.status === 'paused'
+                              ? 'bg-amber-400 text-[#050515]'
+                              : m.status === 'disputed'
+                              ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                              : m.status === 'completed'
+                              ? 'bg-purple-500/20 text-purple-300'
+                              : 'bg-white/10 text-white/70'
+                          }`}
+                        >
+                          {MATCH_STATUS_LABELS[m.status] || m.status.replace('_', ' ')}
+                        </span>
+                        {m.result && (
+                          <span className="font-mono text-xs font-bold text-[#FFFF00] bg-white/5 px-2.5 py-1 rounded-lg border border-white/10">
+                            {m.result.player_one_score} - {m.result.player_two_score} ({m.result.status})
                           </span>
                         )}
-                      </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setAuthorityMatch(m)}
+                          className="rounded-full text-[11px] font-bold border-white/20 bg-white/5 hover:bg-white/15 text-white h-8 px-3 cursor-pointer"
+                        >
+                          Manage Authority
+                        </Button>
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${
-                        m.status === 'in_progress'
-                          ? 'bg-[#00E676] text-[#050515]'
-                          : m.status === 'disputed'
-                          ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                          : m.status === 'completed'
-                          ? 'bg-purple-500/20 text-purple-300'
-                          : 'bg-white/10 text-white/70'
-                      }`}
-                    >
-                      {m.status.replace('_', ' ')}
-                    </span>
-                  </div>
-                </Card>
-              ))
+                    {/* Players & Telemetry Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-white/10 text-[11px]">
+                      <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5 min-w-0">
+                        <span className="text-[10px] font-bold uppercase text-white/45 block">Player 1</span>
+                        {p1 ? (
+                          <>
+                            <p className="font-bold text-white truncate">
+                              {p1.profile?.display_name || 'Player 1'}
+                              {p1.profile?.efootball_id ? ` (${p1.profile.efootball_id})` : ''}
+                            </p>
+                            <p className="text-[10px] font-mono text-white/45 truncate">ID: {p1.user_id}</p>
+                          </>
+                        ) : (
+                          <p className="text-white/40 italic">Unassigned</p>
+                        )}
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5 min-w-0">
+                        <span className="text-[10px] font-bold uppercase text-white/45 block">Player 2</span>
+                        {p2 ? (
+                          <>
+                            <p className="font-bold text-white truncate">
+                              {p2.profile?.display_name || 'Player 2'}
+                              {p2.profile?.efootball_id ? ` (${p2.profile.efootball_id})` : ''}
+                            </p>
+                            <p className="text-[10px] font-mono text-white/45 truncate">ID: {p2.user_id}</p>
+                          </>
+                        ) : (
+                          <p className="text-amber-300/70 italic">Waiting for opponent</p>
+                        )}
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5 min-w-0">
+                        <span className="text-[10px] font-bold uppercase text-white/45 block">Match Telemetry</span>
+                        <p className="text-white/80 truncate">
+                          Winner: <span className="font-bold text-[#00E676]">{winnerLabel}</span>
+                          {m.dispute ? (
+                            <span className="ml-2 text-red-400 font-bold uppercase">
+                              • Dispute: {m.dispute.status}
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-[10px] text-white/50 truncate">
+                          Created: {new Date(m.created_at).toLocaleString()}
+                          {startOrMatchedAt ? ` • Started: ${new Date(startOrMatchedAt).toLocaleString()}` : ''}
+                        </p>
+                        <p className="text-[10px] text-white/50 truncate">
+                          Last Activity: {new Date(lastActivityAt).toLocaleString()}
+                          {m.last_event_type ? ` (${m.last_event_type.replaceAll('_', ' ')})` : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    {(m.result?.screenshot_signed_url ||
+                      m.result?.opponent_screenshot_signed_url ||
+                      m.dispute?.evidence_signed_url) && (
+                      <div className="flex items-center gap-3 flex-wrap text-[11px]">
+                        {m.result?.screenshot_signed_url && (
+                          <a
+                            href={m.result.screenshot_signed_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-cyan-300 font-bold hover:underline"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>P1 Proof</span>
+                          </a>
+                        )}
+                        {m.result?.opponent_screenshot_signed_url && (
+                          <a
+                            href={m.result.opponent_screenshot_signed_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-cyan-300 font-bold hover:underline"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>P2 Proof</span>
+                          </a>
+                        )}
+                        {m.dispute?.evidence_signed_url && (
+                          <a
+                            href={m.dispute.evidence_signed_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-red-300 font-bold hover:underline"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>Dispute Proof</span>
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </Card>
+                );
+              })
             )}
           </div>
         </div>
@@ -595,7 +870,7 @@ export default function AdminOneVsOneDesk({
                 {/* Resolution Panel */}
                 {resolvingDisputeId === d.id ? (
                   <div className="space-y-3 pt-3 border-t border-white/10">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       {d.match?.players.map((p) => (
                         <button
                           key={p.user_id}
@@ -610,6 +885,46 @@ export default function AdminOneVsOneDesk({
                           Award Winner: {p.profile?.display_name || `Player ${p.player_position}`}
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedWinnerId('DRAW')}
+                        className={`p-3 rounded-xl border text-xs font-black uppercase text-center break-words cursor-pointer ${
+                          selectedWinnerId === 'DRAW'
+                            ? 'bg-amber-400 text-[#050515] border-amber-400'
+                            : 'bg-white/5 text-white/80 border-white/10'
+                        }`}
+                      >
+                        Declare Draw / Refund
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-white/60 mb-1">
+                          Reviewed Score (Player 1)
+                        </label>
+                        <Input
+                          type="number"
+                          min={0}
+                          placeholder="e.g. 2"
+                          value={disputeScoreOne}
+                          onChange={(e) => setDisputeScoreOne(e.target.value)}
+                          className="bg-white/5 border-white/20 text-white rounded-xl text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-white/60 mb-1">
+                          Reviewed Score (Player 2)
+                        </label>
+                        <Input
+                          type="number"
+                          min={0}
+                          placeholder="e.g. 1"
+                          value={disputeScoreTwo}
+                          onChange={(e) => setDisputeScoreTwo(e.target.value)}
+                          className="bg-white/5 border-white/20 text-white rounded-xl text-xs"
+                        />
+                      </div>
                     </div>
 
                     <Input
@@ -647,6 +962,16 @@ export default function AdminOneVsOneDesk({
                       onClick={() => {
                         setResolvingDisputeId(d.id);
                         setSelectedWinnerId('');
+                        setDisputeScoreOne(
+                          d.match?.result?.player_one_score !== undefined && d.match?.result?.player_one_score !== null
+                            ? String(d.match.result.player_one_score)
+                            : ''
+                        );
+                        setDisputeScoreTwo(
+                          d.match?.result?.player_two_score !== undefined && d.match?.result?.player_two_score !== null
+                            ? String(d.match.result.player_two_score)
+                            : ''
+                        );
                         setAdminNotes('');
                         setDisputeError(null);
                       }}
@@ -1226,6 +1551,12 @@ export default function AdminOneVsOneDesk({
           </div>
         </div>
       )}
+      {/* 1v1 Full Admin Match Authority Modal */}
+      <OneVsOneMatchAuthorityModal
+        match={authorityMatch}
+        onClose={() => setAuthorityMatch(null)}
+        onSuccess={() => router.refresh()}
+      />
     </div>
   );
 }

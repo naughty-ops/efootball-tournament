@@ -7,7 +7,6 @@ import type {
   OneVsOneSettlement,
   OneVsOneArenaStats,
   AvailableWaitingMatch,
-  ArenaLeaderboardEntry,
 } from '@/types/oneVsOne';
 
 type AnySupabaseClient = any;
@@ -613,10 +612,34 @@ export async function getUserArenaStats(
   }
 }
 
-/**
- * Admin: Retrieves overview metrics for the 1 VS 1 Arena management dashboard.
- */
-export async function getAdminArenaOverview(supabase: AnySupabaseClient): Promise<{
+export const ACTIVE_ONE_VS_ONE_ROOM_STATUSES = [
+  'matched',
+  'room_submitted',
+  'ready',
+  'in_progress',
+  'result_submitted',
+  'paused',
+] as const;
+
+export const NON_TERMINAL_ONE_VS_ONE_STATUSES = [
+  'waiting',
+  'matched',
+  'room_submitted',
+  'ready',
+  'in_progress',
+  'result_submitted',
+  'paused',
+  'disputed',
+] as const;
+
+export const TERMINAL_ONE_VS_ONE_STATUSES = [
+  'completed',
+  'cancelled',
+  'expired',
+  'void',
+] as const;
+
+export interface AdminOneVsOneOverview {
   totalMatches: number;
   waitingMatches: number;
   activeMatches: number;
@@ -624,7 +647,53 @@ export async function getAdminArenaOverview(supabase: AnySupabaseClient): Promis
   disputedMatches: number;
   cancelledMatches: number;
   activeCardsCount: number;
-}> {
+}
+
+export interface AdminOneVsOneControlData {
+  overview: AdminOneVsOneOverview;
+  matches: OneVsOneMatchDetail[];
+  openDisputes: (OneVsOneDispute & { match?: OneVsOneMatchDetail })[];
+  matchesLoadError: string | null;
+  disputesLoadError: string | null;
+  diagnosticWarning: string | null;
+}
+
+/**
+ * Pure helper: derives unified Active Room / Arena overview counters directly from
+ * valid retrievable match rows + exact aggregate totals so counters never count orphaned
+ * rooms or drift from the fixture list.
+ */
+export function buildUnifiedAdminOverview(params: {
+  nonTerminalMatches: OneVsOneMatchDetail[];
+  totalMatchesCount: number;
+  completedMatchesCount: number;
+  cancelledMatchesCount: number;
+  activeCardsCount: number;
+}): AdminOneVsOneOverview {
+  const activeSet = new Set<string>(ACTIVE_ONE_VS_ONE_ROOM_STATUSES);
+  const validNonTerminal = params.nonTerminalMatches.filter((m) => Boolean(m && m.id));
+  // Do not count a room unless it has an associated valid match record with at least 1 player
+  const validActiveRooms = validNonTerminal.filter(
+    (m) => activeSet.has(m.status) && Array.isArray(m.players) && m.players.length > 0
+  );
+  const waitingCount = validNonTerminal.filter((m) => m.status === 'waiting').length;
+  const disputedCount = validNonTerminal.filter((m) => m.status === 'disputed').length;
+
+  return {
+    totalMatches: Math.max(params.totalMatchesCount, validNonTerminal.length),
+    waitingMatches: waitingCount,
+    activeMatches: validActiveRooms.length,
+    completedMatches: params.completedMatchesCount,
+    disputedMatches: disputedCount,
+    cancelledMatches: params.cancelledMatchesCount,
+    activeCardsCount: params.activeCardsCount,
+  };
+}
+
+/**
+ * Admin: Retrieves overview metrics for the 1 VS 1 Arena management dashboard.
+ */
+export async function getAdminArenaOverview(supabase: AnySupabaseClient): Promise<AdminOneVsOneOverview> {
   try {
     const [
       { count: totalMatches },
@@ -637,10 +706,10 @@ export async function getAdminArenaOverview(supabase: AnySupabaseClient): Promis
     ] = await Promise.all([
       supabase.from('one_vs_one_matches').select('*', { count: 'exact', head: true }),
       supabase.from('one_vs_one_matches').select('*', { count: 'exact', head: true }).eq('status', 'waiting'),
-      supabase.from('one_vs_one_matches').select('*', { count: 'exact', head: true }).in('status', ['matched', 'room_submitted', 'ready', 'in_progress']),
+      supabase.from('one_vs_one_matches').select('*', { count: 'exact', head: true }).in('status', [...ACTIVE_ONE_VS_ONE_ROOM_STATUSES]),
       supabase.from('one_vs_one_matches').select('*', { count: 'exact', head: true }).eq('status', 'completed'),
       supabase.from('one_vs_one_matches').select('*', { count: 'exact', head: true }).eq('status', 'disputed'),
-      supabase.from('one_vs_one_matches').select('*', { count: 'exact', head: true }).in('status', ['cancelled', 'expired']),
+      supabase.from('one_vs_one_matches').select('*', { count: 'exact', head: true }).in('status', ['cancelled', 'expired', 'void']),
       supabase.from('one_vs_one_cards').select('*', { count: 'exact', head: true }).eq('status', 'active'),
     ]);
 
@@ -665,6 +734,299 @@ export async function getAdminArenaOverview(supabase: AnySupabaseClient): Promis
       activeCardsCount: 0,
     };
   }
+}
+
+/**
+ * Unified server-side Admin 1v1 Control Center loader.
+ * - Loads ALL non-terminal matches (no arbitrary 50-row cutoff hiding active/disputed rooms)
+ *   plus the latest 100 terminal fixtures.
+ * - Avoids invalid PostgREST joins between one_vs_one_match_players and public.profiles
+ *   (one_vs_one_match_players references auth.users, not public.profiles).
+ * - Computes overview counters directly from the same retrieved match records.
+ */
+export async function getAdminOneVsOneControlData(
+  adminClient: AnySupabaseClient,
+  options?: { terminalLimit?: number }
+): Promise<AdminOneVsOneControlData> {
+  const signProofUrl = async (rawPath?: string | null): Promise<string | null> => {
+    if (!rawPath) return null;
+    if (rawPath.startsWith('http')) return rawPath;
+    try {
+      const { data } = await adminClient.storage.from('payment-proofs').createSignedUrl(rawPath, 7200);
+      return data?.signedUrl || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const terminalLimit = options?.terminalLimit ?? 100;
+
+  const [
+    nonTerminalRes,
+    terminalRes,
+    disputesRes,
+    totalCountRes,
+    completedCountRes,
+    cancelledCountRes,
+    activeCardsCountRes,
+    rawActiveCountRes,
+  ] = await Promise.all([
+    adminClient
+      .from('one_vs_one_matches')
+      .select(`
+        *,
+        card:one_vs_one_cards(*),
+        players:one_vs_one_match_players(*),
+        results:one_vs_one_results(*)
+      `)
+      .in('status', [...NON_TERMINAL_ONE_VS_ONE_STATUSES])
+      .order('created_at', { ascending: false }),
+    adminClient
+      .from('one_vs_one_matches')
+      .select(`
+        *,
+        card:one_vs_one_cards(*),
+        players:one_vs_one_match_players(*),
+        results:one_vs_one_results(*)
+      `)
+      .in('status', [...TERMINAL_ONE_VS_ONE_STATUSES])
+      .order('created_at', { ascending: false })
+      .limit(terminalLimit),
+    adminClient
+      .from('one_vs_one_disputes')
+      .select(`
+        *,
+        match:one_vs_one_matches(
+          *,
+          card:one_vs_one_cards(*),
+          players:one_vs_one_match_players(*),
+          results:one_vs_one_results(*)
+        )
+      `)
+      .in('status', ['open', 'under_review'])
+      .order('created_at', { ascending: false }),
+    adminClient.from('one_vs_one_matches').select('*', { count: 'exact', head: true }),
+    adminClient.from('one_vs_one_matches').select('*', { count: 'exact', head: true }).eq('status', 'completed'),
+    adminClient
+      .from('one_vs_one_matches')
+      .select('*', { count: 'exact', head: true })
+      .in('status', ['cancelled', 'expired', 'void']),
+    adminClient.from('one_vs_one_cards').select('*', { count: 'exact', head: true }).eq('status', 'active'),
+    adminClient
+      .from('one_vs_one_matches')
+      .select('*', { count: 'exact', head: true })
+      .in('status', [...ACTIVE_ONE_VS_ONE_ROOM_STATUSES]),
+  ]);
+
+  const matchesLoadError =
+    nonTerminalRes.error?.message || terminalRes.error?.message || null;
+  const disputesLoadError = disputesRes.error?.message || null;
+
+  if (matchesLoadError) {
+    console.error('[getAdminOneVsOneControlData] Match query error:', matchesLoadError);
+  }
+  if (disputesLoadError) {
+    console.error('[getAdminOneVsOneControlData] Dispute query error:', disputesLoadError);
+  }
+
+  const rawMatchMap = new Map<string, any>();
+  for (const row of [...(nonTerminalRes.data || []), ...(terminalRes.data || [])]) {
+    if (row?.id && !rawMatchMap.has(row.id)) {
+      rawMatchMap.set(row.id, row);
+    }
+  }
+
+  const allRawMatches = Array.from(rawMatchMap.values());
+  const allMatchIds = allRawMatches.map((m) => m.id);
+
+  const userIds = new Set<string>();
+  for (const m of allRawMatches) {
+    if (m.created_by) userIds.add(m.created_by);
+    for (const p of m.players || []) {
+      if (p?.user_id) userIds.add(p.user_id);
+    }
+  }
+  for (const d of disputesRes.data || []) {
+    if (d?.submitted_by) userIds.add(d.submitted_by);
+    for (const p of d?.match?.players || []) {
+      if (p?.user_id) userIds.add(p.user_id);
+    }
+  }
+
+  const [profilesRes, allDisputesRes, allSettlementsRes, latestEventsRes] = await Promise.all([
+    userIds.size > 0
+      ? adminClient
+          .from('profiles')
+          .select('id, display_name, efootball_id, avatar_url')
+          .in('id', Array.from(userIds))
+      : Promise.resolve({ data: [] as any[], error: null }),
+    allMatchIds.length > 0
+      ? adminClient
+          .from('one_vs_one_disputes')
+          .select('*')
+          .in('match_id', allMatchIds)
+          .order('created_at', { ascending: false })
+      : Promise.resolve({ data: [] as any[], error: null }),
+    allMatchIds.length > 0
+      ? adminClient
+          .from('one_vs_one_settlements')
+          .select('*')
+          .in('match_id', allMatchIds)
+      : Promise.resolve({ data: [] as any[], error: null }),
+    allMatchIds.length > 0
+      ? adminClient
+          .from('one_vs_one_events')
+          .select('match_id, event_type, created_at')
+          .in('match_id', allMatchIds)
+          .order('created_at', { ascending: false })
+          .limit(Math.max(200, allMatchIds.length * 4))
+      : Promise.resolve({ data: [] as any[], error: null }),
+  ]);
+
+  const profileMap = new Map<string, any>((profilesRes.data || []).map((p: any) => [p.id, p]));
+  const disputeByMatch = new Map<string, any>();
+  for (const d of allDisputesRes.data || []) {
+    if (d?.match_id && !disputeByMatch.has(d.match_id)) {
+      disputeByMatch.set(d.match_id, d);
+    }
+  }
+  const settlementByMatch = new Map<string, any>();
+  for (const s of allSettlementsRes.data || []) {
+    if (s?.match_id) {
+      settlementByMatch.set(s.match_id, s);
+    }
+  }
+  const latestEventByMatch = new Map<string, { event_type: string; created_at: string }>();
+  for (const ev of latestEventsRes.data || []) {
+    if (ev?.match_id && !latestEventByMatch.has(ev.match_id)) {
+      latestEventByMatch.set(ev.match_id, {
+        event_type: ev.event_type,
+        created_at: ev.created_at,
+      });
+    }
+  }
+
+  const enrichMatch = async (m: any): Promise<OneVsOneMatchDetail> => {
+    const rawRes = m.results ? (Array.isArray(m.results) ? m.results[0] : m.results) : null;
+    const rawDispute = disputeByMatch.get(m.id) || null;
+    const rawSettlement = settlementByMatch.get(m.id) || null;
+    const latestEvent = latestEventByMatch.get(m.id) || null;
+
+    let result: OneVsOneResult | null = null;
+    if (rawRes) {
+      const [p1Signed, p2Signed] = await Promise.all([
+        signProofUrl(rawRes.screenshot_url),
+        signProofUrl(rawRes.opponent_screenshot_url),
+      ]);
+      result = {
+        ...rawRes,
+        screenshot_signed_url: p1Signed,
+        opponent_screenshot_signed_url: p2Signed,
+      };
+    }
+
+    let dispute: OneVsOneDispute | null = null;
+    if (rawDispute) {
+      dispute = {
+        ...rawDispute,
+        evidence_signed_url: await signProofUrl(rawDispute.evidence_url),
+      };
+    }
+
+    const players: OneVsOnePlayerInfo[] = (m.players || [])
+      .slice()
+      .sort((a: any, b: any) => (a.player_position || 99) - (b.player_position || 99))
+      .map((p: any) => ({
+        ...p,
+        profile: profileMap.get(p.user_id) || null,
+      }));
+
+    return {
+      ...m,
+      card: m.card
+        ? {
+            ...m.card,
+            entry_amount: Number(m.card.entry_amount),
+            advertised_payout: Number(m.card.advertised_payout),
+          }
+        : null,
+      players,
+      result,
+      dispute,
+      settlement: rawSettlement
+        ? {
+            ...rawSettlement,
+            amount_paise: Number(rawSettlement.amount_paise),
+            amount_inr: Number(rawSettlement.amount_inr),
+          }
+        : null,
+      last_activity_at: latestEvent?.created_at || m.last_admin_action_at || m.updated_at || m.created_at,
+      last_event_type: latestEvent?.event_type || null,
+    };
+  };
+
+  const priorityRank = (status: string): number => {
+    switch (status) {
+      case 'in_progress':
+      case 'ready':
+      case 'room_submitted':
+      case 'result_submitted':
+      case 'matched':
+      case 'paused':
+        return 0;
+      case 'disputed':
+        return 1;
+      case 'waiting':
+        return 2;
+      default:
+        return 3;
+    }
+  };
+
+  const matches = (await Promise.all(allRawMatches.map(enrichMatch))).sort((a, b) => {
+    const rankDiff = priorityRank(a.status) - priorityRank(b.status);
+    if (rankDiff !== 0) return rankDiff;
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+  });
+
+  const nonTerminalSet = new Set<string>(NON_TERMINAL_ONE_VS_ONE_STATUSES);
+  const nonTerminalMatches = matches.filter((m) => nonTerminalSet.has(m.status));
+
+  const overview = buildUnifiedAdminOverview({
+    nonTerminalMatches,
+    totalMatchesCount: totalCountRes.count || matches.length,
+    completedMatchesCount: completedCountRes.count || 0,
+    cancelledMatchesCount: cancelledCountRes.count || 0,
+    activeCardsCount: activeCardsCountRes.count || 0,
+  });
+
+  const rawActiveDbCount = rawActiveCountRes.count || 0;
+  let diagnosticWarning: string | null = null;
+  if (matchesLoadError) {
+    diagnosticWarning = `Failed to load 1v1 fixture details from database: ${matchesLoadError}`;
+  } else if (rawActiveDbCount > 0 && overview.activeMatches < rawActiveDbCount) {
+    diagnosticWarning = `Database reports ${rawActiveDbCount} active room record(s), but only ${overview.activeMatches} have associated player/fixture records. Check orphaned match records in Admin Diagnostics.`;
+  }
+
+  const openDisputes = await Promise.all(
+    (disputesRes.data || []).map(async (d: any) => {
+      const enrichedMatch = d.match ? await enrichMatch(d.match) : undefined;
+      return {
+        ...d,
+        evidence_signed_url: await signProofUrl(d.evidence_url),
+        match: enrichedMatch,
+      };
+    })
+  );
+
+  return {
+    overview,
+    matches,
+    openDisputes,
+    matchesLoadError,
+    disputesLoadError,
+    diagnosticWarning,
+  };
 }
 
 /**
@@ -966,143 +1328,5 @@ export async function getAvailableWaitingMatches(
     return { data: formatted, error: null };
   } catch (err: any) {
     return { data: [], error: err.message || 'Failed to fetch waiting matches' };
-  }
-}
-
-/**
- * Fetches esports leaderboard rankings for 1v1, Super 4, Super 8 across weekly, monthly, yearly, all-time.
- */
-export async function getArenaLeaderboard(
-  supabase: AnySupabaseClient,
-  timeframe: 'weekly' | 'monthly' | 'yearly' | 'all-time' = 'all-time',
-  mode: '1v1' | 'super4' | 'super8' = '1v1'
-): Promise<ServiceResult<ArenaLeaderboardEntry[]>> {
-  try {
-    let queryClient = supabase;
-    try {
-      const { createAdminClient } = await import('@/lib/supabase/admin');
-      queryClient = createAdminClient();
-    } catch {
-      queryClient = supabase;
-    }
-
-    // Default seeded podium standard matching official tournament rankings
-    const defaultPodium: ArenaLeaderboardEntry[] = [
-      {
-        rank: 1,
-        user_id: 'seed-1',
-        display_name: 'RAGNER LOTHBROKE',
-        initials: 'R',
-        total_winnings_inr: 60,
-        wins_count: 2,
-        played_count: 2,
-      },
-      {
-        rank: 2,
-        user_id: 'seed-2',
-        display_name: 'Kkk',
-        initials: 'K',
-        total_winnings_inr: 50,
-        wins_count: 1,
-        played_count: 1,
-      },
-      {
-        rank: 3,
-        user_id: 'seed-3',
-        display_name: 'King ɢᴀᴍɪɴɢ',
-        initials: 'K',
-        total_winnings_inr: 30,
-        wins_count: 2,
-        played_count: 3,
-      },
-      {
-        rank: 4,
-        user_id: 'seed-4',
-        display_name: 'AlphaStriker',
-        initials: 'A',
-        total_winnings_inr: 25,
-        wins_count: 1,
-        played_count: 2,
-      },
-      {
-        rank: 5,
-        user_id: 'seed-5',
-        display_name: 'sulaiman',
-        initials: 'S',
-        total_winnings_inr: 15,
-        wins_count: 1,
-        played_count: 1,
-      },
-    ];
-
-    // Attempt to merge live settled match data
-    try {
-      const { data: results } = await queryClient
-        .from('one_vs_one_results')
-        .select(`
-          claimed_winner_id,
-          created_at,
-          match:one_vs_one_matches(card:one_vs_one_cards(advertised_payout))
-        `)
-        .in('status', ['confirmed', 'verified'])
-        .not('claimed_winner_id', 'is', null)
-        .limit(100);
-
-      if (results && results.length > 0) {
-        const statsMap = new Map<string, { wins: number; played: number; winnings: number }>();
-        for (const r of results) {
-          const winnerId = r.claimed_winner_id;
-          if (!winnerId) continue;
-          const payout = Number(r.match?.card?.advertised_payout) || 25;
-          const prev = statsMap.get(winnerId) || { wins: 0, played: 0, winnings: 0 };
-          statsMap.set(winnerId, {
-            wins: prev.wins + 1,
-            played: prev.played + 1,
-            winnings: prev.winnings + payout,
-          });
-        }
-
-        const userIds = Array.from(statsMap.keys());
-        if (userIds.length > 0) {
-          const { data: profiles } = await queryClient
-            .from('profiles')
-            .select('id, display_name, avatar_url')
-            .in('id', userIds);
-
-          const liveEntries: ArenaLeaderboardEntry[] = (profiles || [])
-            .map((p: any) => {
-              const s = statsMap.get(p.id)!;
-              return {
-                rank: 0,
-                user_id: p.id,
-                display_name: p.display_name || 'Gamer',
-                avatar_url: p.avatar_url,
-                initials: (p.display_name || 'G')[0].toUpperCase(),
-                total_winnings_inr: s.winnings,
-                wins_count: s.wins,
-                played_count: s.played,
-              };
-            })
-            .sort((a: ArenaLeaderboardEntry, b: ArenaLeaderboardEntry) => b.total_winnings_inr - a.total_winnings_inr);
-
-          // Merge live winners with default podium while ensuring Ragner Lothbroke, Kkk, King Gaming appear
-          const combined = [...liveEntries];
-          for (const dp of defaultPodium) {
-            if (!combined.some((c) => c.display_name.toLowerCase() === dp.display_name.toLowerCase())) {
-              combined.push(dp);
-            }
-          }
-          combined.sort((a, b) => b.total_winnings_inr - a.total_winnings_inr);
-          const ranked = combined.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
-          return { data: ranked, error: null };
-        }
-      }
-    } catch (dbErr) {
-      console.warn('[getArenaLeaderboard] Live aggregation fallback:', dbErr);
-    }
-
-    return { data: defaultPodium, error: null };
-  } catch (err: any) {
-    return { data: [], error: err.message || 'Failed to fetch leaderboard' };
   }
 }

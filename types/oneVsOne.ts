@@ -10,7 +10,9 @@ export type OneVsOneMatchStatus =
   | 'completed'
   | 'disputed'
   | 'cancelled'
-  | 'expired';
+  | 'expired'
+  | 'paused'
+  | 'void';
 
 export type OneVsOneMatchMode = 'free' | 'dry_run' | 'real';
 
@@ -43,6 +45,7 @@ export interface OneVsOnePlayerInfo {
   ready_at: string | null;
   room_viewed_at: string | null;
   profile?: {
+    id?: string;
     display_name: string | null;
     efootball_id: string | null;
     avatar_url: string | null;
@@ -64,6 +67,9 @@ export interface OneVsOneResult {
   opponent_confirmed_at: string | null;
   verified_by: string | null;
   verified_at: string | null;
+  screenshot_removed_by?: string | null;
+  screenshot_removed_reason?: string | null;
+  admin_notes?: string | null;
   created_at: string;
 }
 
@@ -98,6 +104,12 @@ export interface OneVsOneMatchDetail {
   completed_at: string | null;
   expires_at: string;
   cancelled_at: string | null;
+  version?: number;
+  paused_at?: string | null;
+  pause_reason?: string | null;
+  paused_by?: string | null;
+  admin_override_count?: number;
+  last_admin_action_at?: string | null;
   created_at: string;
   updated_at: string;
   card?: OneVsOneCard | null;
@@ -105,6 +117,8 @@ export interface OneVsOneMatchDetail {
   result?: OneVsOneResult | null;
   dispute?: OneVsOneDispute | null;
   settlement?: OneVsOneSettlement | null;
+  last_activity_at?: string | null;
+  last_event_type?: string | null;
   userPosition?: 1 | 2 | null;
   opponent?: OneVsOnePlayerInfo | null;
 }
@@ -185,15 +199,4 @@ export interface AvailableWaitingMatch {
     avatar_url: string | null;
     efootball_id?: string | null;
   } | null;
-}
-
-export interface ArenaLeaderboardEntry {
-  rank: number;
-  user_id: string;
-  display_name: string;
-  avatar_url?: string | null;
-  initials?: string;
-  total_winnings_inr: number;
-  wins_count: number;
-  played_count: number;
 }
