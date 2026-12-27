@@ -1,8 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { getAuthenticatedUser, requireAdmin } from '@/lib/auth/server';
-import { createClient, getAdminOrAuthClient } from '@/lib/supabase/server';
+import { getAuthenticatedUser, requireAdmin, requireAllowedAdminRoles } from '@/lib/auth/server';
+import { createClient, createAdminClient, getAdminOrAuthClient } from '@/lib/supabase/server';
 import {
   saveUserEligibility,
   getUserActiveOneVsOneMatch,
@@ -862,13 +862,22 @@ export async function triggerManualMatchSettlementAction(params: {
   allowRealCredit?: boolean;
 }): Promise<ActionResult> {
   try {
-    const { user: adminUser } = await requireAdmin();
-    const supabase = await createClient();
+    const { user: adminUser } = await requireAllowedAdminRoles(['super_admin', 'finance_admin']);
+    const adminClient = createAdminClient();
 
-    const { data, error } = await (supabase.rpc as any)('settle_one_vs_one_match', {
+    const { data: matchRow, error: mErr } = await (adminClient.from('one_vs_one_matches') as any)
+      .select('id, status, match_mode')
+      .eq('id', params.matchId)
+      .single();
+
+    if (mErr || !matchRow) {
+      return { success: false, error: '1v1 match not found.' };
+    }
+
+    const { data, error } = await (adminClient.rpc as any)('settle_one_vs_one_match', {
       p_match_id: params.matchId,
       p_admin_id: adminUser.id,
-      p_allow_real_credit: params.allowRealCredit ?? false,
+      p_allow_real_credit: Boolean(params.allowRealCredit || matchRow.match_mode === 'real'),
     });
 
     if (error) {
@@ -881,6 +890,7 @@ export async function triggerManualMatchSettlementAction(params: {
 
     revalidatePath('/admin/one-vs-one');
     revalidatePath('/dashboard/matches');
+    revalidatePath('/dashboard/wallet');
     return { success: true, data };
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to trigger settlement.' };

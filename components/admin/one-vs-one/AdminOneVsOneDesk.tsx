@@ -29,12 +29,14 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { OneVsOneCard, OneVsOneMatchDetail, OneVsOneDispute, OneVsOneSettlement } from '@/types/oneVsOne';
+import type { UnpaidOneVsOneMatchAuditItem } from '@/services/oneVsOneService';
 import {
   adminResolveDisputeAction,
   adminSaveCardAction,
   adminRetrySettlementAction,
   adminManualSettlementCorrectionAction,
 } from '@/app/actions/oneVsOneActions';
+import { adminRecoverUnpaidOneVsOneSettlementAction } from '@/app/actions/adminMatchAuthorityActions';
 import { OneVsOneMatchAuthorityModal } from '@/components/admin/one-vs-one/OneVsOneMatchAuthorityModal';
 import { createClient } from '@/lib/supabase/client';
 
@@ -53,6 +55,7 @@ interface AdminOneVsOneDeskProps {
   openDisputes: (OneVsOneDispute & { match?: OneVsOneMatchDetail })[];
   settlements?: OneVsOneSettlement[];
   creditTickets?: any[];
+  unpaidReconciliationReport?: UnpaidOneVsOneMatchAuditItem[];
   matchesLoadError?: string | null;
   diagnosticWarning?: string | null;
 }
@@ -102,6 +105,7 @@ export default function AdminOneVsOneDesk({
   openDisputes,
   settlements = [],
   creditTickets = [],
+  unpaidReconciliationReport = [],
   matchesLoadError = null,
   diagnosticWarning = null,
 }: AdminOneVsOneDeskProps) {
@@ -161,6 +165,12 @@ export default function AdminOneVsOneDesk({
   const [retryReason, setRetryReason] = useState('');
   const [isRetrying, setIsRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+
+  // Unpaid Completed Match Recovery state
+  const [recoveringMatch, setRecoveringMatch] = useState<UnpaidOneVsOneMatchAuditItem | null>(null);
+  const [recoveryReason, setRecoveryReason] = useState('');
+  const [isRecovering, setIsRecovering] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Settlement Manual Correction state
   const [correctingSettlement, setCorrectingSettlement] = useState<OneVsOneSettlement | null>(null);
@@ -1014,6 +1024,138 @@ export default function AdminOneVsOneDesk({
               <span className="text-[10px] text-white/40 block mt-0.5">Recoverable via retry</span>
             </Card>
           </div>
+
+          {/* Missing / Unpaid Completed Fixtures Audit */}
+          {unpaidReconciliationReport.length > 0 && (
+            <Card className="rounded-2xl bg-[#0B0B24] border border-amber-400/30 p-4 text-white space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4" />
+                    <span>Completed Real-Mode Matches Missing Settlement Audit ({unpaidReconciliationReport.length})</span>
+                  </h3>
+                  <p className="text-[11px] text-white/60 mt-0.5">
+                    Only matches with verified scores, paired participants, and zero existing prize payouts are eligible for idempotent recovery.
+                  </p>
+                </div>
+              </div>
+
+              {recoveryMessage && (
+                <div
+                  className={`rounded-xl border p-2.5 text-xs font-semibold ${
+                    recoveryMessage.type === 'success'
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                      : 'border-red-500/40 bg-red-500/10 text-red-200'
+                  }`}
+                >
+                  {recoveryMessage.text}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {unpaidReconciliationReport.map((item) => {
+                  const isEligibleRecovery =
+                    item.classification === 'eligible_missing_payout' ||
+                    item.classification === 'eligible_missing_draw_settlement';
+                  return (
+                    <div
+                      key={item.matchId}
+                      className="rounded-xl bg-white/[0.03] border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-white">{item.matchCode}</span>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/10 text-white/80">
+                            {item.cardName} • Expected ₹{item.expectedPrizeInr}
+                          </span>
+                          <span
+                            className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                              isEligibleRecovery
+                                ? 'bg-amber-400 text-[#050515]'
+                                : 'bg-white/10 text-white/60'
+                            }`}
+                          >
+                            {item.classification.replaceAll('_', ' ')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-white/75">
+                          Winner: <span className="font-bold text-white">{item.winnerName || 'Unverified'}</span>
+                          {item.scoreP1 !== null && item.scoreP2 !== null ? ` (${item.scoreP1}-${item.scoreP2})` : ''} • {item.classificationReason}
+                        </p>
+                      </div>
+
+                      {isEligibleRecovery ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setRecoveringMatch(item);
+                            setRecoveryReason(`Recover unpaid prize settlement for ${item.matchCode}`);
+                            setRecoveryMessage(null);
+                          }}
+                          className="rounded-full text-[11px] font-black uppercase bg-[#00E676] hover:bg-[#00C853] text-[#050515] h-8 px-4 shrink-0 cursor-pointer"
+                        >
+                          Recover Prize Payout
+                        </Button>
+                      ) : (
+                        <span className="text-[10px] font-bold uppercase text-white/45 shrink-0">
+                          Manual Review Only
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {recoveringMatch && (
+                <div className="rounded-xl border border-[#00E676]/40 bg-black/50 p-3 space-y-2.5">
+                  <p className="text-xs font-bold text-white">
+                    Confirm Prize Recovery for <span className="font-mono text-[#00E676]">{recoveringMatch.matchCode}</span> (Winner: {recoveringMatch.winnerName}, Prize: ₹{recoveringMatch.expectedPrizeInr})
+                  </p>
+                  <Input
+                    value={recoveryReason}
+                    onChange={(e) => setRecoveryReason(e.target.value)}
+                    placeholder="Audit reason (min 5 chars)..."
+                    className="bg-white/5 border-white/20 text-white text-xs rounded-xl"
+                  />
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isRecovering || recoveryReason.trim().length < 5}
+                      onClick={async () => {
+                        setIsRecovering(true);
+                        const res = await adminRecoverUnpaidOneVsOneSettlementAction({
+                          matchId: recoveringMatch.matchId,
+                          reason: recoveryReason.trim(),
+                        });
+                        setIsRecovering(false);
+                        if (!res.success) {
+                          setRecoveryMessage({ type: 'error', text: res.error || 'Recovery failed.' });
+                        } else {
+                          setRecoveryMessage({ type: 'success', text: res.message || 'Recovered settlement.' });
+                          setRecoveringMatch(null);
+                          router.refresh();
+                        }
+                      }}
+                      className="rounded-full text-xs font-black uppercase bg-[#00E676] text-[#050515]"
+                    >
+                      {isRecovering ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Confirm & Credit Winner'}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setRecoveringMatch(null)}
+                      className="rounded-full text-xs text-white/60"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Card>
+          )}
 
           {/* Filter Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3">

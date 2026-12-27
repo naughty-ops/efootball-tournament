@@ -9,6 +9,7 @@ import {
   getAllOneVsOneCardsForAdmin,
   getAllOneVsOneSettlementsForAdmin,
   getOneVsOneCreditRecoveryTickets,
+  getUnpaidCompletedOneVsOneReconciliationReport,
 } from '@/services/oneVsOneService';
 import type { Metadata } from 'next';
 
@@ -37,11 +38,12 @@ export default async function AdminOneVsOnePage() {
   // retrieve complete fixtures and player profile metadata without RLS gaps.
   const adminClient = await getAdminOrAuthClient();
 
-  const [controlData, cardsResult, settlementsResult, creditTicketsResult] = await Promise.all([
+  const [controlData, cardsResult, settlementsResult, creditTicketsResult, unpaidReconciliationReport] = await Promise.all([
     getAdminOneVsOneControlData(adminClient, { terminalLimit: 100 }),
     getAllOneVsOneCardsForAdmin(adminClient),
     getAllOneVsOneSettlementsForAdmin(adminClient, { limit: 100 }),
     getOneVsOneCreditRecoveryTickets(adminClient),
+    getUnpaidCompletedOneVsOneReconciliationReport(adminClient),
   ]);
 
   const cards = cardsResult.data || [];
@@ -69,6 +71,7 @@ export default async function AdminOneVsOnePage() {
           openDisputes={controlData.openDisputes}
           settlements={settlements}
           creditTickets={creditTickets}
+          unpaidReconciliationReport={unpaidReconciliationReport}
           matchesLoadError={controlData.matchesLoadError}
           diagnosticWarning={controlData.diagnosticWarning}
         />

@@ -96,6 +96,16 @@ export function OneVsOneMatchAuthorityModal({
   const [pendingConfirm, setPendingConfirm] = useState<PendingOneVsOneConfirm | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [executing, setExecuting] = useState(false);
+  const [lastSettlementReceipt, setLastSettlementReceipt] = useState<{
+    winnerName: string;
+    winnerId: string | null;
+    amountInr: number;
+    status: string;
+    settlementRef: string | null;
+    transactionRef: string | null;
+    isDryRun: boolean;
+    alreadySettled: boolean;
+  } | null>(null);
 
   const loadContext = useCallback(async () => {
     if (!match) return;
@@ -128,6 +138,7 @@ export function OneVsOneMatchAuthorityModal({
       setReassignP2Id(p2?.user_id || '');
       setWarnUserId(p1?.user_id || p2?.user_id || '');
       setFeedback(null);
+      setLastSettlementReceipt(null);
       loadContext();
     }
   }, [match, p1?.user_id, p2?.user_id, loadContext]);
@@ -135,6 +146,14 @@ export function OneVsOneMatchAuthorityModal({
   if (!match) return null;
 
   const isCompleted = match.status === 'completed';
+  const authoritativeWinnerId =
+    score1 > score2 ? (p1?.user_id || null) : score2 > score1 ? (p2?.user_id || null) : null;
+  const authoritativeWinnerName =
+    authoritativeWinnerId === p1?.user_id
+      ? p1?.profile?.display_name || 'Player 1'
+      : authoritativeWinnerId === p2?.user_id
+      ? p2?.profile?.display_name || 'Player 2'
+      : 'Official Draw (Entry Refund)';
 
   const handleConfirmExecute = async (reason: string) => {
     if (!pendingConfirm) return;
@@ -145,6 +164,26 @@ export function OneVsOneMatchAuthorityModal({
     if (!res.success) {
       setModalError(res.error || 'Action failed.');
       return;
+    }
+    const settlePayload = (res as any)?.data?.settlement;
+    if (settlePayload && settlePayload.success) {
+      const wId = settlePayload.winner_id || null;
+      const wName =
+        wId === p1?.user_id
+          ? p1?.profile?.display_name || 'Player 1'
+          : wId === p2?.user_id
+          ? p2?.profile?.display_name || 'Player 2'
+          : 'Draw / Entry Refund';
+      setLastSettlementReceipt({
+        winnerName: wName,
+        winnerId: wId,
+        amountInr: Number(settlePayload.amount_inr ?? 0),
+        status: settlePayload.status || 'completed',
+        settlementRef: settlePayload.settlement_ref || null,
+        transactionRef: settlePayload.transaction_ref || null,
+        isDryRun: Boolean(settlePayload.is_dry_run),
+        alreadySettled: Boolean(settlePayload.already_settled),
+      });
     }
     setPendingConfirm(null);
     setFeedback({ type: 'success', message: res.message || '1v1 match updated.' });
@@ -271,6 +310,33 @@ export function OneVsOneMatchAuthorityModal({
           </div>
         )}
 
+        {lastSettlementReceipt && (
+          <div className="rounded-2xl border border-[#00E676]/40 bg-[#00E676]/10 p-3.5 text-xs space-y-1.5">
+            <p className="font-black uppercase tracking-wider text-[#00E676]">
+              Verified Wallet Settlement Confirmation
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-white/90">
+              <p>Winner: <span className="font-bold text-white">{lastSettlementReceipt.winnerName}</span></p>
+              <p>Prize Credited: <span className="font-bold text-[#FFFF00]">₹{lastSettlementReceipt.amountInr}</span></p>
+              <p>
+                Settlement Status:{' '}
+                <span className="font-bold uppercase text-[#00E676]">
+                  {lastSettlementReceipt.alreadySettled ? 'Already Settled' : lastSettlementReceipt.status}
+                  {lastSettlementReceipt.isDryRun ? ' (Simulated)' : ''}
+                </span>
+              </p>
+              <p className="font-mono text-[11px]">
+                Tx Ref: <span className="font-bold text-white">{lastSettlementReceipt.transactionRef || lastSettlementReceipt.settlementRef || 'Recorded'}</span>
+              </p>
+            </div>
+            {lastSettlementReceipt.settlementRef && (
+              <p className="text-[10px] font-mono text-white/60">
+                Settlement Ref: {lastSettlementReceipt.settlementRef}
+              </p>
+            )}
+          </div>
+        )}
+
         {loading ? (
           <div className="py-12 flex items-center justify-center gap-2 text-xs text-white/60">
             <Loader2 className="h-5 w-5 animate-spin text-[#00E676]" /> Loading authoritative state...
@@ -316,17 +382,32 @@ export function OneVsOneMatchAuthorityModal({
 
                 <div>
                   <label className="text-[11px] font-bold uppercase text-white/60 block mb-1.5">
-                    Winner / Outcome Selection
+                    {isCompleted ? 'Winner / Outcome Selection' : 'Authoritative Winner & Prize Preview (Derived from Scores)'}
                   </label>
-                  <select
-                    value={winnerId}
-                    onChange={(e) => setWinnerId(e.target.value)}
-                    className="w-full h-10 rounded-xl border border-white/15 bg-black/40 px-3 text-xs text-white"
-                  >
-                    <option value="">Auto from score (Equal = Official Draw)</option>
-                    {p1 && <option value={p1.user_id}>{p1.profile?.display_name || p1.user_id} (Player 1)</option>}
-                    {p2 && <option value={p2.user_id}>{p2.profile?.display_name || p2.user_id} (Player 2)</option>}
-                  </select>
+                  {isCompleted ? (
+                    <select
+                      value={winnerId}
+                      onChange={(e) => setWinnerId(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-white/15 bg-black/40 px-3 text-xs text-white"
+                    >
+                      <option value="">Auto from score (Equal = Official Draw)</option>
+                      {p1 && <option value={p1.user_id}>{p1.profile?.display_name || p1.user_id} (Player 1)</option>}
+                      {p2 && <option value={p2.user_id}>{p2.profile?.display_name || p2.user_id} (Player 2)</option>}
+                    </select>
+                  ) : (
+                    <div className="rounded-xl border border-white/15 bg-black/40 px-3 py-2.5 text-xs text-white flex items-center justify-between gap-2 flex-wrap">
+                      <span>
+                        Winner: <span className="font-bold text-[#00E676]">{authoritativeWinnerName}</span>
+                      </span>
+                      <span className="font-mono font-bold text-[#FFFF00]">
+                        {authoritativeWinnerId
+                          ? match.match_mode === 'real'
+                            ? `Wallet Prize: ₹${match.card?.advertised_payout ?? 0}`
+                            : `Simulated Prize: ₹${match.card?.advertised_payout ?? 0}`
+                          : 'Draw: Entry Refund'}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {caps.canOverrideCompleted && (
@@ -336,14 +417,15 @@ export function OneVsOneMatchAuthorityModal({
                       size="sm"
                       onClick={() =>
                         openMatchOp(isCompleted ? 'override_result' : 'force_complete', {
-                          title: isCompleted ? 'Override Completed 1v1 Result' : 'Force Complete 1v1 Match',
+                          title: isCompleted ? 'Override Completed 1v1 Result' : 'Force Complete 1v1 Match & Credit Prize',
                           severity: isCompleted ? 'destructive' : 'warning',
+                          overrideWinner: isCompleted ? (winnerId || null) : authoritativeWinnerId,
                         })
                       }
                       className="rounded-full bg-[#00E676] hover:bg-[#00C853] text-[#050515] font-black text-xs uppercase"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
-                      {isCompleted ? 'Override Result' : 'Force Complete'}
+                      {isCompleted ? 'Override Result' : 'Force Complete & Settle'}
                     </Button>
                     <Button
                       type="button"

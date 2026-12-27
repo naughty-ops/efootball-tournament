@@ -1029,6 +1029,202 @@ export async function getAdminOneVsOneControlData(
   };
 }
 
+export interface UnpaidOneVsOneMatchAuditItem {
+  matchId: string;
+  matchCode: string;
+  matchMode: string;
+  completedAt: string | null;
+  createdAt: string;
+  cardName: string;
+  expectedPrizeInr: number;
+  scoreP1: number | null;
+  scoreP2: number | null;
+  winnerId: string | null;
+  winnerName: string | null;
+  settlementStatus: string | null;
+  settlementRef: string | null;
+  prizeTxCount: number;
+  entryTxCount: number;
+  openDisputesCount: number;
+  classification:
+    | 'eligible_missing_payout'
+    | 'eligible_missing_draw_settlement'
+    | 'manual_review_no_result'
+    | 'disputed_or_ineligible';
+  classificationReason: string;
+}
+
+/**
+ * Read-only audit: finds completed real-mode 1v1 matches whose settlement record or
+ * ONE_VS_ONE_PRIZE ledger transaction is missing/incomplete. Never mutates balances.
+ */
+export async function getUnpaidCompletedOneVsOneReconciliationReport(
+  adminClient: AnySupabaseClient
+): Promise<UnpaidOneVsOneMatchAuditItem[]> {
+  const { data: completedMatches, error } = await adminClient
+    .from('one_vs_one_matches')
+    .select(`
+      id,
+      match_code,
+      status,
+      match_mode,
+      card_id,
+      created_at,
+      completed_at,
+      card:one_vs_one_cards(id, name, advertised_payout),
+      players:one_vs_one_match_players(id, user_id, player_position),
+      results:one_vs_one_results(id, status, player_one_score, player_two_score, claimed_winner_id)
+    `)
+    .eq('status', 'completed')
+    .eq('match_mode', 'real')
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (error || !completedMatches || completedMatches.length === 0) {
+    return [];
+  }
+
+  const matchIds = completedMatches.map((m: any) => m.id);
+  const userIds = new Set<string>();
+  for (const m of completedMatches) {
+    for (const p of m.players || []) {
+      if (p?.user_id) userIds.add(p.user_id);
+    }
+  }
+
+  const [settlementsRes, txRes, disputesRes, profilesRes] = await Promise.all([
+    adminClient.from('one_vs_one_settlements').select('*').in('match_id', matchIds),
+    adminClient
+      .from('wallet_transactions')
+      .select('id, reference_id, transaction_type, status, amount_inr, user_id, metadata')
+      .eq('reference_type', 'one_vs_one_match')
+      .in('reference_id', matchIds)
+      .eq('status', 'completed'),
+    adminClient
+      .from('one_vs_one_disputes')
+      .select('match_id, status')
+      .in('match_id', matchIds)
+      .in('status', ['open', 'under_review']),
+    userIds.size > 0
+      ? adminClient.from('profiles').select('id, display_name').in('id', Array.from(userIds))
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+
+  const settlementByMatch = new Map<string, any>(
+    (settlementsRes.data || []).map((s: any) => [s.match_id, s])
+  );
+  const profileMap = new Map<string, string>(
+    (profilesRes.data || []).map((p: any) => [p.id, p.display_name || p.id])
+  );
+  const disputesCountByMatch = new Map<string, number>();
+  for (const d of disputesRes.data || []) {
+    disputesCountByMatch.set(d.match_id, (disputesCountByMatch.get(d.match_id) || 0) + 1);
+  }
+
+  const txsByMatch = new Map<string, any[]>();
+  for (const tx of txRes.data || []) {
+    const arr = txsByMatch.get(tx.reference_id) || [];
+    arr.push(tx);
+    txsByMatch.set(tx.reference_id, arr);
+  }
+
+  const report: UnpaidOneVsOneMatchAuditItem[] = [];
+
+  for (const m of completedMatches) {
+    const settlement = settlementByMatch.get(m.id) || null;
+    const txs = txsByMatch.get(m.id) || [];
+    const reversedIds = new Set(
+      txs
+        .filter((t) => t.transaction_type === 'ADMIN_DEBIT' && t.metadata?.reversed_tx_id)
+        .map((t) => String(t.metadata.reversed_tx_id))
+    );
+    const activePrizeTxs = txs.filter(
+      (t) => t.transaction_type === 'ONE_VS_ONE_PRIZE' && !reversedIds.has(String(t.id))
+    );
+    const entryTxs = txs.filter((t) => t.transaction_type === 'ONE_VS_ONE_ENTRY_FEE');
+    const refundTxs = txs.filter((t) => t.transaction_type === 'ONE_VS_ONE_ENTRY_REFUND');
+    const openDisputesCount = disputesCountByMatch.get(m.id) || 0;
+
+    const rawRes = m.results ? (Array.isArray(m.results) ? m.results[0] : m.results) : null;
+    const isDraw =
+      rawRes &&
+      rawRes.player_one_score === rawRes.player_two_score &&
+      !rawRes.claimed_winner_id;
+
+    // Skip matches that already have a completed settlement matching their prize/refund state
+    const settledCleanly =
+      settlement?.status === 'completed' &&
+      (isDraw ? refundTxs.length >= 1 : activePrizeTxs.length >= 1);
+
+    if (settledCleanly) continue;
+
+    const expectedPrizeInr = isDraw ? 0 : Number(m.card?.advertised_payout || 0);
+    const p1 = (m.players || []).find((p: any) => p.player_position === 1);
+    const p2 = (m.players || []).find((p: any) => p.player_position === 2);
+
+    let classification: UnpaidOneVsOneMatchAuditItem['classification'] = 'manual_review_no_result';
+    let classificationReason = 'Completed match lacks a verified/confirmed score record.';
+
+    if (openDisputesCount > 0) {
+      classification = 'disputed_or_ineligible';
+      classificationReason = 'Open dispute exists; resolve dispute first.';
+    } else if (!rawRes || !['confirmed', 'verified'].includes(rawRes.status)) {
+      classification = 'manual_review_no_result';
+      classificationReason = 'Missing confirmed/verified result record; ineligible for automatic credit.';
+    } else if (!p1 || !p2) {
+      classification = 'manual_review_no_result';
+      classificationReason = 'Missing paired participants.';
+    } else if (isDraw) {
+      classification = 'eligible_missing_draw_settlement';
+      classificationReason = 'Draw result completed without completed draw settlement / entry refund.';
+    } else {
+      const scoreWinner =
+        rawRes.player_one_score > rawRes.player_two_score
+          ? p1.user_id
+          : rawRes.player_two_score > rawRes.player_one_score
+          ? p2.user_id
+          : null;
+      if (scoreWinner && rawRes.claimed_winner_id === scoreWinner) {
+        classification = 'eligible_missing_payout';
+        classificationReason =
+          activePrizeTxs.length === 0
+            ? `Verified winner payout (₹${expectedPrizeInr}) not credited.`
+            : 'Prize transaction exists but settlement row is missing/incomplete.';
+      } else {
+        classification = 'manual_review_no_result';
+        classificationReason = 'Recorded winner does not align with match scores; requires manual review.';
+      }
+    }
+
+    report.push({
+      matchId: m.id,
+      matchCode: m.match_code,
+      matchMode: m.match_mode,
+      completedAt: m.completed_at,
+      createdAt: m.created_at,
+      cardName: m.card?.name || 'Standard',
+      expectedPrizeInr,
+      scoreP1: rawRes?.player_one_score ?? null,
+      scoreP2: rawRes?.player_two_score ?? null,
+      winnerId: rawRes?.claimed_winner_id ?? null,
+      winnerName: rawRes?.claimed_winner_id
+        ? profileMap.get(rawRes.claimed_winner_id) || rawRes.claimed_winner_id
+        : isDraw
+        ? 'Draw'
+        : null,
+      settlementStatus: settlement?.status ?? null,
+      settlementRef: settlement?.settlement_ref ?? null,
+      prizeTxCount: activePrizeTxs.length,
+      entryTxCount: entryTxs.length,
+      openDisputesCount,
+      classification,
+      classificationReason,
+    });
+  }
+
+  return report;
+}
+
 /**
  * Admin: Retrieves all cards with management details.
  */

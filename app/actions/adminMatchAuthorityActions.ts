@@ -543,20 +543,34 @@ export async function adminOneVsOneMatchAction(params: {
     });
 
     if (error || !data?.success) {
+      const isSettlementFailure = data?.code === 'SETTLEMENT_FAILED';
       return {
         success: false,
         code: data?.code,
-        error: error?.message || data?.error || '1v1 match action failed.',
+        error: isSettlementFailure
+          ? "Match finalization failed: Winner's prize could not be credited. Please retry or investigate the settlement."
+          : error?.message || data?.error || '1v1 match action failed.',
       };
     }
 
+    invalidateWalletCache();
     revalidateMatchPaths(null, params.matchId);
+    const settlement = data.settlement;
+    let successMsg = `1v1 match updated (${params.operation.replaceAll('_', ' ')}) successfully.`;
+    if (data.financial_reconciliation_required) {
+      successMsg = '1v1 match updated. Settlement flagged for Finance Admin / Super Admin financial reconciliation.';
+    } else if (settlement?.already_settled) {
+      successMsg = `Match already finalized and settled (${settlement.settlement_ref || 'completed'}). No duplicate credit issued.`;
+    } else if (settlement?.success && settlement?.amount_inr > 0) {
+      successMsg = `Match finalized and prize ₹${settlement.amount_inr} credited (${settlement.transaction_ref || settlement.settlement_ref}).`;
+    } else if (settlement?.success) {
+      successMsg = `Match finalized and settlement completed (${settlement.settlement_ref || 'completed'}).`;
+    }
+
     return {
       success: true,
       data,
-      message: data.financial_reconciliation_required
-        ? '1v1 match updated. Settlement flagged for Finance Admin / Super Admin financial reconciliation.'
-        : `1v1 match updated (${params.operation.replaceAll('_', ' ')}) successfully.`,
+      message: successMsg,
     };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to update 1v1 match.' };
@@ -619,6 +633,53 @@ export async function adminOneVsOneFinancialReconcileAction(params: {
     return { success: true, data, message: '1v1 financial ledger reconciled successfully.' };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to reconcile 1v1 financials.' };
+  }
+}
+
+/**
+ * Finance Admin / Super Admin: Safely recovers missing settlement/wallet credit on an
+ * eligible previously completed real-mode 1v1 match without duplicating payouts.
+ */
+export async function adminRecoverUnpaidOneVsOneSettlementAction(params: {
+  matchId: string;
+  reason: string;
+  idempotencyKey?: string | null;
+}): Promise<AuthorityActionResult> {
+  try {
+    const { user: adminUser } = await requireAllowedAdminRoles(['super_admin', 'finance_admin']);
+    const cleanReason = (params.reason || '').trim();
+    if (cleanReason.length < 5) {
+      return { success: false, error: 'Recovery reason (minimum 5 characters) is required.' };
+    }
+
+    const adminClient = createAdminClient();
+    const { data, error } = await (adminClient.rpc as any)('admin_recover_one_vs_one_settlement', {
+      p_admin_id: adminUser.id,
+      p_match_id: params.matchId,
+      p_reason: cleanReason,
+      p_idempotency_key: params.idempotencyKey ?? null,
+    });
+
+    if (error || !data?.success) {
+      return {
+        success: false,
+        code: data?.code,
+        error: error?.message || data?.error || 'Failed to recover unpaid 1v1 settlement.',
+      };
+    }
+
+    invalidateWalletCache();
+    revalidateMatchPaths(null, params.matchId);
+    const s = data.settlement || data;
+    return {
+      success: true,
+      data,
+      message: s?.already_settled
+        ? `Match already settled (${s.settlement_ref || 'completed'}). No duplicate payout created.`
+        : `Recovered settlement (${s?.settlement_ref || 'completed'}) and credited ₹${s?.amount_inr ?? 0} (${s?.transaction_ref || 'wallet updated'}).`,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to recover unpaid 1v1 settlement.' };
   }
 }
 
