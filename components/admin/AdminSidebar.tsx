@@ -116,6 +116,8 @@ export default function AdminSidebar({
           '/admin/users',
           '/admin/payouts',
           '/admin/wallet',
+          '/admin/matches',
+          '/admin/one-vs-one',
         ];
         const filteredItems = section.items.filter((item) => allowedHrefs.includes(item.href));
         return { ...section, items: filteredItems };

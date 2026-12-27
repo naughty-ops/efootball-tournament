@@ -297,3 +297,59 @@ export async function settleMatchPredictions(matchId: string): Promise<void> {
     }
   }
 }
+
+/**
+ * Server-side prediction re-evaluation after admin match overrides, reversals, or reopens.
+ */
+export async function reEvaluateMatchPredictionsAdmin(
+  matchId: string,
+  adminClient: any
+): Promise<{ updatedCount: number }> {
+  const now = new Date().toISOString();
+  const { data: match } = await (adminClient.from('matches') as any)
+    .select('id, status, winner_id')
+    .eq('id', matchId)
+    .maybeSingle();
+
+  if (!match) return { updatedCount: 0 };
+
+  const { data: predictions } = await (adminClient.from('match_predictions') as any)
+    .select('id, predicted_player_id')
+    .eq('match_id', matchId);
+
+  if (!predictions || predictions.length === 0) return { updatedCount: 0 };
+
+  const normalizedStatus = String(match.status || '').toLowerCase();
+  let updatedCount = 0;
+
+  if (normalizedStatus === 'completed') {
+    for (const p of predictions) {
+      const nextResult = match.winner_id
+        ? p.predicted_player_id === match.winner_id
+          ? 'correct'
+          : 'wrong'
+        : 'void';
+      await (adminClient.from('match_predictions') as any)
+        .update({ result: nextResult, locked_at: now, updated_at: now })
+        .eq('id', p.id);
+      updatedCount++;
+    }
+  } else if (['walkover', 'forfeited', 'cancelled', 'void'].includes(normalizedStatus)) {
+    for (const p of predictions) {
+      await (adminClient.from('match_predictions') as any)
+        .update({ result: 'void', locked_at: now, updated_at: now })
+        .eq('id', p.id);
+      updatedCount++;
+    }
+  } else {
+    // Reopened / paused / reset match unlocks predictions back to pending
+    for (const p of predictions) {
+      await (adminClient.from('match_predictions') as any)
+        .update({ result: 'pending', locked_at: null, updated_at: now })
+        .eq('id', p.id);
+      updatedCount++;
+    }
+  }
+
+  return { updatedCount };
+}

@@ -604,8 +604,18 @@ export async function resolveDisputeAction(data: {
   newScheduledTime?: string;
 }): Promise<ActionResult> {
   try {
-    const { user: adminUser } = await requireAdmin();
+    const { user: adminUser, role } = await requireAdmin('moderator');
     const adminClient = await getAdminOrAuthClient();
+
+    if (role === 'moderator') {
+      const { data: matchStatusCheck } = await (adminClient.from('matches') as any)
+        .select('status')
+        .eq('id', data.matchId)
+        .maybeSingle();
+      if (matchStatusCheck && ['completed', 'walkover', 'forfeited'].includes(String(matchStatusCheck.status).toLowerCase())) {
+        return { success: false, error: 'Forbidden: Moderators cannot override already completed matches.' };
+      }
+    }
 
     if (data.decision === 'resolve_with_scores') {
       let finalScoreA = data.scoreA ?? 0;

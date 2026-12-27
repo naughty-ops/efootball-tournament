@@ -29,7 +29,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmModal } from '@/components/ui/modal';
-import { updateLiveScore, submitMatchResult, editMatchResult } from '@/services/matchService';
+import { adminTournamentMatchAction } from '@/app/actions/adminMatchAuthorityActions';
 import SymmetricalKnockoutBracket from '@/components/tournament/SymmetricalKnockoutBracket';
 import dynamic from 'next/dynamic';
 
@@ -107,7 +107,17 @@ export default function AdminBracketPage({ params }: { params: Promise<{ id: str
   const handleUpdateLiveScore = async (scoreA: number, scoreB: number) => {
     if (!activeScoreMatch) return;
     try {
-      await updateLiveScore(activeScoreMatch.id, tournamentId, scoreA, scoreB);
+      const res = await adminTournamentMatchAction({
+        matchId: activeScoreMatch.id,
+        tournamentId,
+        operation: 'update_live_score',
+        scoreA,
+        scoreB,
+        reason: 'Admin updated live match score from Bracket Manager.',
+      });
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to update live score');
+      }
       fetchBracketData();
     } catch (err: unknown) {
       console.error(err);
@@ -124,23 +134,37 @@ export default function AdminBracketPage({ params }: { params: Promise<{ id: str
   ) => {
     if (!activeScoreMatch) return;
     setActionLoading(true);
-    const isFinalMatch = !activeScoreMatch.next_match_id && !activeScoreMatch.group_id;
 
     try {
       const isCompleted = activeScoreMatch.status === 'completed' || activeScoreMatch.status === 'walkover';
       const payload = {
-        score_a: scoreA,
-        score_b: scoreB,
-        result_type: 'normal' as const,
-        decided_by: decidedBy || (penA != null && penB != null ? 'penalties' : 'normal'),
-        penalty_score_a: penA,
-        penalty_score_b: penB,
+        matchId: activeScoreMatch.id,
+        tournamentId,
+        operation: (isCompleted ? 'override_completed' : 'force_complete') as 'override_completed' | 'force_complete',
+        scoreA,
+        scoreB,
+        decidedBy: decidedBy || (penA != null && penB != null ? 'penalties' : 'normal'),
+        penaltyScoreA: penA ?? null,
+        penaltyScoreB: penB ?? null,
+        reason: isCompleted
+          ? 'Admin edited completed bracket match result.'
+          : 'Admin submitted final bracket match result.',
       };
 
-      if (isCompleted) {
-        await editMatchResult(activeScoreMatch.id, tournamentId, payload);
-      } else {
-        await submitMatchResult(activeScoreMatch.id, tournamentId, payload);
+      let res = await adminTournamentMatchAction(payload);
+      if (!res.success && res.code === 'CASCADE_CONFIRMATION_REQUIRED') {
+        const proceed = window.confirm(
+          `${res.error || 'Downstream bracket matches contain results.'}\n\nClick OK to reset downstream matches and apply this result.`
+        );
+        if (proceed) {
+          res = await adminTournamentMatchAction({ ...payload, cascadeDownstream: true });
+        } else {
+          return;
+        }
+      }
+      if (!res.success) {
+        setError(res.error || 'Failed to save score result');
+        return;
       }
       setActiveScoreMatch(null);
       await fetchBracketData();

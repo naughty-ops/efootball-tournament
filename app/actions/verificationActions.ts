@@ -601,7 +601,7 @@ export async function adminVerifyWhatsAppAction(
       message: isApprove
         ? 'Your WhatsApp number has been successfully verified by an administrator.'
         : `Your WhatsApp number verification was rejected. Reason: ${rejectionReason || 'Could not verify number'}`,
-      type: 'account',
+      type: 'system',
       action_url: '/dashboard/profile',
       created_at: nowIso,
     });
@@ -765,7 +765,7 @@ export async function adminVerifyEfootballIdAction(
       message: isApprove
         ? 'Your eFootball ID has been verified by an administrator.'
         : `Your eFootball ID verification was rejected. Reason: ${rejectionReason || 'Invalid ID'}`,
-      type: 'account',
+      type: 'system',
       action_url: '/dashboard/profile',
       created_at: nowIso,
     });
@@ -854,7 +854,7 @@ export async function adminVerifyBothAction(
       user_id: targetUserId,
       title: 'Profile Fully Verified! 🌟',
       message: 'Both your WhatsApp number and eFootball ID have been approved and verified by an administrator.',
-      type: 'account',
+      type: 'system',
       action_url: '/dashboard/profile',
       created_at: new Date().toISOString(),
     });
@@ -1019,7 +1019,7 @@ export async function adminSuspendMemberAction(
       user_id: targetUserId,
       title: 'Account Suspended ⚠️',
       message: `Your account has been suspended by an administrator. Reason: ${cleanReason}`,
-      type: 'account',
+      type: 'system',
       action_url: '/dashboard',
       created_at: nowIso,
     });
@@ -1094,7 +1094,7 @@ export async function adminUnsuspendMemberAction(
       user_id: targetUserId,
       title: 'Account Re-activated ✅',
       message: 'Your account suspension has been lifted by an administrator. Full platform access is restored.',
-      type: 'account',
+      type: 'system',
       action_url: '/dashboard',
       created_at: nowIso,
     });

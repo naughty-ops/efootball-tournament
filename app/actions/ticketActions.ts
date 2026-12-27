@@ -409,7 +409,7 @@ export async function sendTicketMessageAction(params: {
             message: params.requestEvidence
               ? `Support requested additional evidence on ticket #${tData.ticket_number || ''}.`
               : `Administrator replied to ticket #${tData.ticket_number || ''}: "${message.slice(0, 100)}"`,
-            type: 'support',
+            type: 'system',
             action_url: `/dashboard/tickets/${params.ticketId}`,
             created_at: new Date().toISOString(),
           });
@@ -614,7 +614,7 @@ export async function resolveTicketAction(params: {
           user_id: ticket.user_id,
           title: 'Support Ticket Resolved',
           message: `Your ticket #${ticket.ticket_number || ''} (${ticket.subject || 'Support'}) has been marked resolved.`,
-          type: 'support',
+          type: 'system',
           action_url: `/dashboard/tickets/${params.ticketId}`,
           created_at: now,
         });
@@ -703,7 +703,7 @@ export async function rejectTicketAction(params: {
           user_id: t.user_id,
           title: 'Support Ticket Rejected',
           message: `Your ticket #${t.ticket_number || ''} was rejected. Reason: ${reason}`,
-          type: 'support',
+          type: 'system',
           action_url: `/dashboard/tickets/${params.ticketId}`,
           created_at: now,
         });

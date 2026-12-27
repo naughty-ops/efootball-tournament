@@ -213,6 +213,26 @@ export async function requireAdmin(minRole: AdminRole = 'admin'): Promise<{ user
 }
 
 /**
+ * Require caller's verified database admin role to be within an explicit allowlist.
+ * Enforces strict domain separation across super_admin, admin, moderator, and finance_admin.
+ */
+export async function requireAllowedAdminRoles(allowedRoles: AdminRole[]): Promise<{ user: User; role: AdminRole }> {
+  const { user, isAdmin, adminRole } = (process.env.NODE_ENV !== 'production' && process.env.TEST_AUTH_USER_EMAIL !== undefined)
+    ? await fetchAuthenticatedUser()
+    : await getAuthenticatedUser();
+
+  if (!user) {
+    throw new Error('Authentication required.');
+  }
+
+  if (!isAdmin || !adminRole || !allowedRoles.includes(adminRole)) {
+    throw new Error(`Unauthorized: Requires one of [${allowedRoles.join(', ')}] administrative privileges.`);
+  }
+
+  return { user, role: adminRole };
+}
+
+/**
  * Require financial administrator access (super_admin or finance_admin in public.admin_users).
  */
 export async function requireFinancialAdmin(): Promise<{ user: User; role: AdminRole }> {

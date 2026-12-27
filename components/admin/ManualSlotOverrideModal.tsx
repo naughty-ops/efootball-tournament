@@ -4,7 +4,9 @@ import React, { useState } from 'react';
 import { X, UserCheck, AlertCircle, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Participant } from '@/types/database';
-import { overrideMatchSlot, FullMatchData } from '@/services/bracketService';
+import type { FullMatchData } from '@/services/bracketService';
+import { adminReassignBracketSlotAction } from '@/app/actions/adminMatchAuthorityActions';
+import { Input } from '@/components/ui/input';
 
 interface ManualSlotOverrideModalProps {
   isOpen: boolean;
@@ -29,6 +31,7 @@ export function ManualSlotOverrideModal({
       : '';
 
   const [selectedParticipantId, setSelectedParticipantId] = useState<string>(initialValue);
+  const [reason, setReason] = useState<string>('Admin bracket slot adjustment');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,16 +45,27 @@ export function ManualSlotOverrideModal({
       setError('A participant cannot play against themselves in the same match.');
       return;
     }
+    if (reason.trim().length < 3) {
+      setError('Please enter a brief audit reason (minimum 3 characters).');
+      return;
+    }
 
     setIsSaving(true);
     setError(null);
 
     try {
-      await overrideMatchSlot(
-        match.id,
-        slotToEdit,
-        selectedParticipantId.trim().length > 0 ? selectedParticipantId : null
-      );
+      const res = await adminReassignBracketSlotAction({
+        matchId: match.id,
+        tournamentId: match.tournament_id || '',
+        slot: slotToEdit,
+        newParticipantId: selectedParticipantId.trim().length > 0 ? selectedParticipantId : null,
+        expectedVersion: match.version ?? null,
+        reason: reason.trim(),
+      });
+      if (!res.success) {
+        setError(res.error || 'Failed to update bracket slot');
+        return;
+      }
       onSuccess();
       onClose();
     } catch (err: unknown) {
@@ -113,6 +127,19 @@ export function ManualSlotOverrideModal({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-[#0B3323] block mb-1.5">
+              Audit Reason *
+            </label>
+            <Input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              disabled={isSaving}
+              placeholder="Reason for overriding this bracket slot..."
+              className="text-xs"
+            />
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-2">

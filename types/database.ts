@@ -26,7 +26,9 @@ export type MatchStatus =
   | 'walkover'
   | 'cancelled'
   | 'under_review'
-  | 'forfeited';
+  | 'forfeited'
+  | 'paused'
+  | 'void';
 
 export interface MatchSubmission {
   id: string;
@@ -39,6 +41,10 @@ export interface MatchSubmission {
   screenshot_url?: string | null;
   screenshot_public_id?: string | null;
   notes?: string | null;
+  submission_status?: 'active' | 'replaced' | 'removed_by_admin';
+  admin_notes?: string | null;
+  modified_by?: string | null;
+  modified_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -349,7 +355,7 @@ export interface Database {
           status: MatchStatus;
           score_a: number;
           score_b: number;
-          decided_by: 'normal' | 'penalties' | 'extra_time' | null;
+          decided_by: 'normal' | 'penalties' | 'extra_time' | 'forfeit' | 'walkover' | 'draw' | 'admin_override' | null;
           penalty_score_a: number | null;
           penalty_score_b: number | null;
           winner_id: string | null;
@@ -358,6 +364,12 @@ export interface Database {
           next_match_id: string | null;
           winner_slot: 'participant_a' | 'participant_b' | null;
           live_room_name: string | null;
+          version?: number;
+          paused_at?: string | null;
+          pause_reason?: string | null;
+          paused_by?: string | null;
+          admin_override_count?: number;
+          last_admin_action_at?: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -383,7 +395,7 @@ export interface Database {
           status?: MatchStatus;
           score_a?: number;
           score_b?: number;
-          decided_by?: 'normal' | 'penalties' | 'extra_time' | null;
+          decided_by?: 'normal' | 'penalties' | 'extra_time' | 'forfeit' | 'walkover' | 'draw' | 'admin_override' | null;
           penalty_score_a?: number | null;
           penalty_score_b?: number | null;
           winner_id?: string | null;
@@ -392,6 +404,12 @@ export interface Database {
           next_match_id?: string | null;
           winner_slot?: 'participant_a' | 'participant_b' | null;
           live_room_name?: string | null;
+          version?: number;
+          paused_at?: string | null;
+          pause_reason?: string | null;
+          paused_by?: string | null;
+          admin_override_count?: number;
+          last_admin_action_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -417,7 +435,7 @@ export interface Database {
           status?: MatchStatus;
           score_a?: number;
           score_b?: number;
-          decided_by?: 'normal' | 'penalties' | 'extra_time' | null;
+          decided_by?: 'normal' | 'penalties' | 'extra_time' | 'forfeit' | 'walkover' | 'draw' | 'admin_override' | null;
           penalty_score_a?: number | null;
           penalty_score_b?: number | null;
           winner_id?: string | null;
@@ -426,6 +444,12 @@ export interface Database {
           next_match_id?: string | null;
           winner_slot?: 'participant_a' | 'participant_b' | null;
           live_room_name?: string | null;
+          version?: number;
+          paused_at?: string | null;
+          pause_reason?: string | null;
+          paused_by?: string | null;
+          admin_override_count?: number;
+          last_admin_action_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

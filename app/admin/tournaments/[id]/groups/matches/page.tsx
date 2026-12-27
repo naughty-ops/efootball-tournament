@@ -19,7 +19,8 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { getTournamentGroups, GroupStageOverview } from '@/services/groupService';
-import { submitMatchResult, editMatchResult, FullMatchData } from '@/services/matchService';
+import type { FullMatchData } from '@/services/matchService';
+import { adminTournamentMatchAction } from '@/app/actions/adminMatchAuthorityActions';
 import { formatDate, cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -160,20 +161,21 @@ export default function AdminGroupMatchesPage({
     if (!activeScoreMatch) return;
     setActionLoading(true);
     try {
-      if (activeScoreMatch.status === 'completed' || activeScoreMatch.status === 'walkover') {
-        await editMatchResult(activeScoreMatch.id, tournamentId, {
-          score_a: scoreA,
-          score_b: scoreB,
-          result_type: 'normal',
-          decided_by: 'normal',
-        });
-      } else {
-        await submitMatchResult(activeScoreMatch.id, tournamentId, {
-          score_a: scoreA,
-          score_b: scoreB,
-          result_type: 'normal',
-          decided_by: 'normal',
-        });
+      const isCompleted = activeScoreMatch.status === 'completed' || activeScoreMatch.status === 'walkover';
+      const res = await adminTournamentMatchAction({
+        matchId: activeScoreMatch.id,
+        tournamentId,
+        operation: isCompleted ? 'override_completed' : 'force_complete',
+        scoreA,
+        scoreB,
+        decidedBy: 'normal',
+        reason: isCompleted
+          ? 'Admin edited completed group match score.'
+          : 'Admin recorded group match score.',
+      });
+      if (!res.success) {
+        setError(res.error || 'Failed to update match score');
+        return;
       }
       setActiveScoreMatch(null);
       await fetchGroupData();

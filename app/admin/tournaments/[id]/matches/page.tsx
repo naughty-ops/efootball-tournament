@@ -17,13 +17,10 @@ import {
 import { getTournamentById, TournamentWithStats } from '@/services/tournamentService';
 import {
   getMatchesByTournament,
-  startMatch,
-  updateLiveScore,
-  submitMatchResult,
-  editMatchResult,
   RoundWithMatches,
   FullMatchData,
 } from '@/services/matchService';
+import { adminTournamentMatchAction } from '@/app/actions/adminMatchAuthorityActions';
 import { formatDate } from '@/lib/utils';
 import { formatBracketParticipantScore } from '@/lib/formatScore';
 import { isLeagueOrGroupMatch } from '@/lib/matchClassification';
@@ -68,7 +65,16 @@ export default function AdminMatchesPage({ params }: { params: Promise<{ id: str
   const handleStartMatch = async (m: FullMatchData) => {
     setActionLoading(true);
     try {
-      await startMatch(m.id, tournamentId);
+      const res = await adminTournamentMatchAction({
+        matchId: m.id,
+        tournamentId,
+        operation: 'start_live',
+        reason: 'Admin started tournament match.',
+      });
+      if (!res.success) {
+        alert(res.error || 'Failed to start match');
+        return;
+      }
       await reloadMatches();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to start match';
@@ -81,7 +87,17 @@ export default function AdminMatchesPage({ params }: { params: Promise<{ id: str
   const handleUpdateLiveScore = async (scoreA: number, scoreB: number) => {
     if (!activeScoreMatch) return;
     try {
-      await updateLiveScore(activeScoreMatch.id, tournamentId, scoreA, scoreB);
+      const res = await adminTournamentMatchAction({
+        matchId: activeScoreMatch.id,
+        tournamentId,
+        operation: 'update_live_score',
+        scoreA,
+        scoreB,
+        reason: 'Admin updated live match score.',
+      });
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to update live score');
+      }
       await reloadMatches();
     } catch (err: unknown) {
       console.error(err);
@@ -101,18 +117,33 @@ export default function AdminMatchesPage({ params }: { params: Promise<{ id: str
     try {
       const isCompleted = activeScoreMatch.status === 'completed' || activeScoreMatch.status === 'walkover';
       const payload = {
-        score_a: scoreA,
-        score_b: scoreB,
-        result_type: 'normal' as const,
-        decided_by: decidedBy || (penA != null && penB != null ? 'penalties' : 'normal'),
-        penalty_score_a: penA,
-        penalty_score_b: penB,
+        matchId: activeScoreMatch.id,
+        tournamentId,
+        operation: (isCompleted ? 'override_completed' : 'force_complete') as 'override_completed' | 'force_complete',
+        scoreA,
+        scoreB,
+        decidedBy: decidedBy || (penA != null && penB != null ? 'penalties' : 'normal'),
+        penaltyScoreA: penA ?? null,
+        penaltyScoreB: penB ?? null,
+        reason: isCompleted
+          ? 'Admin edited completed tournament match score.'
+          : 'Admin recorded final tournament match score.',
       };
 
-      if (isCompleted) {
-        await editMatchResult(activeScoreMatch.id, tournamentId, payload);
-      } else {
-        await submitMatchResult(activeScoreMatch.id, tournamentId, payload);
+      let res = await adminTournamentMatchAction(payload);
+      if (!res.success && res.code === 'CASCADE_CONFIRMATION_REQUIRED') {
+        const proceed = window.confirm(
+          `${res.error || 'Downstream bracket matches contain results.'}\n\nClick OK to reset downstream matches and apply this result.`
+        );
+        if (proceed) {
+          res = await adminTournamentMatchAction({ ...payload, cascadeDownstream: true });
+        } else {
+          return;
+        }
+      }
+      if (!res.success) {
+        alert(res.error || 'Failed to save match score');
+        return;
       }
       setActiveScoreMatch(null);
       await reloadMatches();

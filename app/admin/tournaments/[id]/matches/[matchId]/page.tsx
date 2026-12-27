@@ -17,12 +17,9 @@ import {
 } from 'lucide-react';
 import {
   getMatchDetails,
-  submitMatchResult,
-  editMatchResult,
-  updateMatchStatus,
-  updateLiveScore,
   MatchDetailsOverview,
 } from '@/services/matchService';
+import { adminTournamentMatchAction } from '@/app/actions/adminMatchAuthorityActions';
 import { formatDate } from '@/lib/utils';
 import { isLeagueOrGroupMatch } from '@/lib/matchClassification';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -30,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { MatchResultModal } from '@/components/admin/MatchResultModal';
+import { MatchAuthorityControlPanel } from '@/components/admin/MatchAuthorityControlPanel';
 
 type AutoSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -117,7 +115,18 @@ export default function MatchDetailsPage({
     const timer = setTimeout(async () => {
       setSaveStatus('saving');
       try {
-        const updated = await updateLiveScore(matchId, tournamentId, scoreA, scoreB);
+        const res = await adminTournamentMatchAction({
+          matchId,
+          tournamentId,
+          operation: 'update_live_score',
+          scoreA,
+          scoreB,
+          reason: 'Admin auto-saved live match score.',
+        });
+        if (!res.success) {
+          throw new Error(res.error || 'Unable to save score');
+        }
+        const updated = await getMatchDetails(matchId, tournamentId);
         setDetails(updated);
         setSaveStatus('saved');
         setErrorMessage(null);
@@ -181,7 +190,17 @@ export default function MatchDetailsPage({
     setStatusLoading(true);
     setErrorMessage(null);
     try {
-      const updated = await updateMatchStatus(matchId, tournamentId, 'live');
+      const res = await adminTournamentMatchAction({
+        matchId,
+        tournamentId,
+        operation: 'start_live',
+        reason: 'Admin started match live.',
+      });
+      if (!res.success) {
+        setErrorMessage(res.error || 'Failed to start match');
+        return;
+      }
+      const updated = await getMatchDetails(matchId, tournamentId);
       setDetails(updated);
       setSaveStatus('saved');
     } catch (err: unknown) {
@@ -197,7 +216,33 @@ export default function MatchDetailsPage({
     setStatusLoading(true);
     setErrorMessage(null);
     try {
-      const updated = await updateMatchStatus(matchId, tournamentId, 'pending');
+      let res = await adminTournamentMatchAction({
+        matchId,
+        tournamentId,
+        operation: 'reopen',
+        reason: 'Admin reopened match back to pending.',
+      });
+      if (!res.success && res.code === 'CASCADE_CONFIRMATION_REQUIRED') {
+        const proceed = window.confirm(
+          `${res.error || 'Downstream bracket matches contain results.'}\n\nClick OK to reset downstream matches and reopen.`
+        );
+        if (proceed) {
+          res = await adminTournamentMatchAction({
+            matchId,
+            tournamentId,
+            operation: 'reopen',
+            reason: 'Admin reopened match back to pending (with downstream cascade).',
+            cascadeDownstream: true,
+          });
+        } else {
+          return;
+        }
+      }
+      if (!res.success) {
+        setErrorMessage(res.error || 'Failed to reset match status');
+        return;
+      }
+      const updated = await getMatchDetails(matchId, tournamentId);
       setDetails(updated);
       setSaveStatus('idle');
     } catch (err: unknown) {
@@ -253,12 +298,52 @@ export default function MatchDetailsPage({
     };
 
     try {
-      let updated: MatchDetailsOverview;
-      if (isCompleted) {
-        updated = await editMatchResult(matchId, tournamentId, inputData);
-      } else {
-        updated = await submitMatchResult(matchId, tournamentId, inputData);
+      const op =
+        inputData.result_type === 'walkover'
+          ? 'set_walkover'
+          : inputData.result_type !== 'normal'
+          ? 'set_forfeit'
+          : isCompleted
+          ? 'override_completed'
+          : 'force_complete';
+
+      const payload = {
+        matchId,
+        tournamentId,
+        operation: op as 'set_walkover' | 'set_forfeit' | 'override_completed' | 'force_complete',
+        scoreA: inputData.score_a,
+        scoreB: inputData.score_b,
+        decidedBy: (inputData.result_type === 'walkover'
+          ? 'walkover'
+          : inputData.result_type !== 'normal'
+          ? 'forfeit'
+          : inputData.decided_by) as 'normal' | 'penalties' | 'walkover' | 'forfeit',
+        penaltyScoreA: inputData.penalty_score_a,
+        penaltyScoreB: inputData.penalty_score_b,
+        winnerId: inputData.result_type !== 'normal' ? inputData.walkover_winner_id : null,
+        notes: inputData.notes || null,
+        reason:
+          inputData.notes ||
+          (isCompleted ? 'Admin updated completed match result.' : 'Admin submitted final match result.'),
+      };
+
+      let res = await adminTournamentMatchAction(payload);
+      if (!res.success && res.code === 'CASCADE_CONFIRMATION_REQUIRED') {
+        const proceed = window.confirm(
+          `${res.error || 'Downstream bracket matches contain results.'}\n\nClick OK to reset downstream matches and apply this result.`
+        );
+        if (proceed) {
+          res = await adminTournamentMatchAction({ ...payload, cascadeDownstream: true });
+        } else {
+          return;
+        }
       }
+      if (!res.success) {
+        setErrorMessage(res.error || 'Failed to complete match.');
+        return;
+      }
+
+      const updated = await getMatchDetails(matchId, tournamentId);
       setDetails(updated);
       setSuccessMessage('Match completed! Final result saved and winner advanced.');
       setIsConfirmModalOpen(false);
@@ -456,7 +541,7 @@ export default function MatchDetailsPage({
               {isLive
                 ? 'Scores auto-save automatically. Tap "Complete Match" to finalize official result.'
                 : isCompleted
-                ? 'This match is completed and read-only.'
+                ? 'Completed match — use Full Admin Match Authority below to override scores, reverse results, or manage progression.'
                 : 'Start match to begin live score updates.'}
             </CardDescription>
           </div>
@@ -721,6 +806,33 @@ export default function MatchDetailsPage({
           )}
         </CardContent>
       </Card>
+
+      {/* Full Admin Match Authority Console */}
+      <MatchAuthorityControlPanel
+        matchId={match.id}
+        tournamentId={tournamentId}
+        matchPosition={match.match_position}
+        currentStatus={match.status}
+        currentScoreA={match.score_a}
+        currentScoreB={match.score_b}
+        currentPenaltyScoreA={match.penalty_score_a}
+        currentPenaltyScoreB={match.penalty_score_b}
+        currentDecidedBy={match.decided_by}
+        currentWinnerId={match.winner_id}
+        currentVersion={match.version}
+        participantA={
+          playerA
+            ? { id: playerA.id, user_id: playerA.user_id, username: playerA.username, status: playerA.status }
+            : null
+        }
+        participantB={
+          playerB
+            ? { id: playerB.id, user_id: playerB.user_id, username: playerB.username, status: playerB.status }
+            : null
+        }
+        isGroupOrLeague={isGroupMatch}
+        onRefreshMatch={loadData}
+      />
 
       {/* Complete Match Confirmation Modal */}
       <MatchResultModal

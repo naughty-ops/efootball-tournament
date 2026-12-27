@@ -515,22 +515,35 @@ export async function disputeMatchResultAction(formData: FormData): Promise<Acti
  */
 export async function adminResolveDisputeAction(params: {
   disputeId: string;
-  winnerId: string;
+  winnerId: string | null;
   adminNotes: string;
+  playerOneScore?: number;
+  playerTwoScore?: number;
 }): Promise<ActionResult> {
   try {
-    const { user: adminUser } = await requireAdmin();
-    const supabase = await createClient();
+    const { user: adminUser } = await requireAdmin('moderator');
+    const adminClient = await getAdminOrAuthClient();
 
-    const { error } = await (supabase.rpc as any)('admin_resolve_one_vs_one_dispute', {
+    const { data, error } = await (adminClient.rpc as any)('admin_resolve_one_vs_one_dispute', {
       p_dispute_id: params.disputeId,
       p_admin_id: adminUser.id,
       p_winner_id: params.winnerId,
       p_admin_notes: params.adminNotes || 'Resolved by administrative decision.',
+      p_player_one_score:
+        typeof params.playerOneScore === 'number' && Number.isFinite(params.playerOneScore)
+          ? params.playerOneScore
+          : null,
+      p_player_two_score:
+        typeof params.playerTwoScore === 'number' && Number.isFinite(params.playerTwoScore)
+          ? params.playerTwoScore
+          : null,
     });
 
     if (error) {
       return { success: false, error: error.message };
+    }
+    if (data && data.success === false) {
+      return { success: false, error: data.error || 'Failed to resolve dispute.' };
     }
 
     revalidatePath('/admin/one-vs-one');

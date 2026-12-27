@@ -13,16 +13,15 @@ import {
 } from 'lucide-react';
 import {
   getAllAdminMatches,
-  startMatch,
-  updateLiveScore,
-  submitMatchResult,
   MatchWithDetails,
 } from '@/services/matchService';
+import { adminTournamentMatchAction } from '@/app/actions/adminMatchAuthorityActions';
 import { formatDate } from '@/lib/utils';
 import { Card, CardHeader, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScoreEntryModal } from '@/components/match/ScoreEntryModal';
+import { MatchAuthorityControlPanel } from '@/components/admin/MatchAuthorityControlPanel';
 import { isLeagueOrGroupMatch } from '@/lib/matchClassification';
 import { useRealtimeMatches } from '@/hooks/useRealtimeMatches';
 
@@ -97,7 +96,16 @@ export default function SingleMatchCenterPage({
     if (!matchData) return;
     setActionLoading(true);
     try {
-      await startMatch(matchData.id, matchData.tournamentId);
+      const res = await adminTournamentMatchAction({
+        matchId: matchData.id,
+        tournamentId: matchData.tournamentId,
+        operation: 'start_live',
+        reason: 'Admin started match from Admin Match detail view.',
+      });
+      if (!res.success) {
+        alert(res.error || 'Failed to start match');
+        return;
+      }
       await loadData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to start match';
@@ -110,7 +118,17 @@ export default function SingleMatchCenterPage({
   const handleUpdateLiveScore = async (scoreA: number, scoreB: number) => {
     if (!matchData) return;
     try {
-      await updateLiveScore(matchData.id, matchData.tournamentId, scoreA, scoreB);
+      const res = await adminTournamentMatchAction({
+        matchId: matchData.id,
+        tournamentId: matchData.tournamentId,
+        operation: 'update_live_score',
+        scoreA,
+        scoreB,
+        reason: 'Admin updated live match score from Admin Match detail view.',
+      });
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to update live score');
+      }
       await loadData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update live score';
@@ -129,14 +147,36 @@ export default function SingleMatchCenterPage({
     if (!matchData) return;
     setActionLoading(true);
     try {
-      await submitMatchResult(matchData.id, matchData.tournamentId, {
-        score_a: scoreA,
-        score_b: scoreB,
-        decided_by: decidedBy || 'normal',
-        penalty_score_a: penA,
-        penalty_score_b: penB,
-        result_type: 'normal',
-      });
+      const isCompleted = matchData.status === 'completed' || matchData.status === 'walkover';
+      const payload = {
+        matchId: matchData.id,
+        tournamentId: matchData.tournamentId,
+        operation: (isCompleted ? 'override_completed' : 'force_complete') as 'override_completed' | 'force_complete',
+        scoreA,
+        scoreB,
+        decidedBy: decidedBy || (penA != null && penB != null ? 'penalties' : 'normal'),
+        penaltyScoreA: penA ?? null,
+        penaltyScoreB: penB ?? null,
+        reason: isCompleted
+          ? 'Admin overrode completed match result from Admin Match detail view.'
+          : 'Admin completed match result from Admin Match detail view.',
+      };
+
+      let res = await adminTournamentMatchAction(payload);
+      if (!res.success && res.code === 'CASCADE_CONFIRMATION_REQUIRED') {
+        const proceed = window.confirm(
+          `${res.error || 'Downstream bracket matches contain results.'}\n\nClick OK to reset downstream matches and apply this result.`
+        );
+        if (proceed) {
+          res = await adminTournamentMatchAction({ ...payload, cascadeDownstream: true });
+        } else {
+          return;
+        }
+      }
+      if (!res.success) {
+        alert(res.error || 'Failed to complete match');
+        return;
+      }
       setIsScoreModalOpen(false);
       await loadData();
     } catch (err: unknown) {
@@ -308,6 +348,43 @@ export default function SingleMatchCenterPage({
           </div>
         </CardContent>
       </Card>
+
+      {/* Full Admin Match Authority Console */}
+      <MatchAuthorityControlPanel
+        matchId={matchData.id}
+        tournamentId={matchData.tournamentId}
+        matchPosition={matchData.match_position}
+        currentStatus={matchData.status}
+        currentScoreA={matchData.score_a}
+        currentScoreB={matchData.score_b}
+        currentPenaltyScoreA={matchData.penalty_score_a}
+        currentPenaltyScoreB={matchData.penalty_score_b}
+        currentDecidedBy={matchData.decided_by}
+        currentWinnerId={matchData.winner_id}
+        currentVersion={matchData.version}
+        participantA={
+          matchData.participantAUser
+            ? {
+                id: matchData.participantAUser.id,
+                user_id: matchData.participantAUser.user_id,
+                username: matchData.participantAUser.username,
+                status: matchData.participantAUser.status,
+              }
+            : null
+        }
+        participantB={
+          matchData.participantBUser
+            ? {
+                id: matchData.participantBUser.id,
+                user_id: matchData.participantBUser.user_id,
+                username: matchData.participantBUser.username,
+                status: matchData.participantBUser.status,
+              }
+            : null
+        }
+        isGroupOrLeague={isLeagueOrGroupMatch({ group_id: matchData.group_id, stageType: matchData.stageType })}
+        onRefreshMatch={loadData}
+      />
 
       {/* Quick Score Modal */}
       {isScoreModalOpen && matchData && (
