@@ -49,6 +49,9 @@ export interface OneVsOnePlayerInfo {
     display_name: string | null;
     efootball_id: string | null;
     avatar_url: string | null;
+    whatsapp_number?: string | null;
+    whatsapp_verified?: boolean | null;
+    whatsapp_verification_status?: string | null;
   } | null;
 }
 

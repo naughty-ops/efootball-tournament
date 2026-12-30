@@ -27,6 +27,13 @@ export const queryKeys = {
     detail: (matchId: string) => [...queryKeys.matches.all, 'detail', matchId] as const,
   },
 
+  oneVsOne: {
+    all: ['oneVsOne'] as const,
+    activeMatch: (userId: string) => [...queryKeys.oneVsOne.all, 'activeMatch', userId] as const,
+    history: (userId: string) => [...queryKeys.oneVsOne.all, 'history', userId] as const,
+    availableMatches: () => [...queryKeys.oneVsOne.all, 'availableMatches'] as const,
+  },
+
   profile: {
     all: ['profile'] as const,
     detail: (userId: string) => [...queryKeys.profile.all, userId] as const,

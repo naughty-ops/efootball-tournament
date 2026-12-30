@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useId } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
@@ -15,6 +15,7 @@ export interface UseRealtimeOneVsOneOptions {
   matchId?: string | null;
   userId?: string | null;
   onUpdate: () => void | Promise<void>;
+  onMatchRowUpdate?: (newRow: Record<string, any>, oldRow?: Record<string, any>) => void;
   onConnectionChange?: (state: RealtimeConnectionState) => void;
 }
 
@@ -33,11 +34,16 @@ export function useRealtimeOneVsOneMatch({
   matchId,
   userId,
   onUpdate,
+  onMatchRowUpdate,
   onConnectionChange,
 }: UseRealtimeOneVsOneOptions) {
   const [connectionState, setConnectionState] = useState<RealtimeConnectionState>('CONNECTING');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const hookInstanceId = useId();
 
   const onUpdateRef = useRef(onUpdate);
+  const onMatchRowUpdateRef = useRef(onMatchRowUpdate);
   const onConnectionChangeRef = useRef(onConnectionChange);
   const connectionStateRef = useRef<RealtimeConnectionState>('CONNECTING');
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -51,6 +57,10 @@ export function useRealtimeOneVsOneMatch({
   useEffect(() => {
     onUpdateRef.current = onUpdate;
   }, [onUpdate]);
+
+  useEffect(() => {
+    onMatchRowUpdateRef.current = onMatchRowUpdate;
+  }, [onMatchRowUpdate]);
 
   useEffect(() => {
     onConnectionChangeRef.current = onConnectionChange;
@@ -71,9 +81,29 @@ export function useRealtimeOneVsOneMatch({
     }
     debounceTimerRef.current = setTimeout(() => {
       if (isMountedRef.current) {
-        onUpdateRef.current?.();
+        void Promise.resolve(onUpdateRef.current?.()).finally(() => {
+          if (isMountedRef.current) {
+            setLastSyncedAt(new Date().toISOString());
+          }
+        });
       }
     }, 60);
+  }, []);
+
+  // Manual fallback refresh trigger exposed to UI controls
+  const refreshNow = useCallback(async () => {
+    if (!isMountedRef.current) return;
+    setIsRefreshing(true);
+    try {
+      await Promise.resolve(onUpdateRef.current?.());
+      if (isMountedRef.current) {
+        setLastSyncedAt(new Date().toISOString());
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsRefreshing(false);
+      }
+    }
   }, []);
 
   // Low-frequency fallback: runs ONLY while disconnected/reconnecting to prevent user stall
@@ -120,7 +150,7 @@ export function useRealtimeOneVsOneMatch({
 
       updateConnectionState(retryCountRef.current > 0 ? 'RECONNECTING' : 'CONNECTING');
 
-      const channelTopic = `1v1:match:${matchId}`;
+      const channelTopic = `1v1:match:${matchId}:${hookInstanceId}`;
       const channel = supabase
         .channel(channelTopic)
         .on(
@@ -131,7 +161,10 @@ export function useRealtimeOneVsOneMatch({
             table: 'one_vs_one_matches',
             filter: `id=eq.${matchId}`,
           },
-          () => {
+          (payload: any) => {
+            if (payload?.new && typeof payload.new === 'object') {
+              onMatchRowUpdateRef.current?.(payload.new, payload.old);
+            }
             dispatchUpdate();
           }
         )
@@ -289,7 +322,7 @@ export function useRealtimeOneVsOneMatch({
 
       cleanupCurrentChannel();
     };
-  }, [matchId, userId, updateConnectionState, dispatchUpdate, startFallbackSync, stopFallbackSync]);
+  }, [matchId, userId, hookInstanceId, updateConnectionState, dispatchUpdate, startFallbackSync, stopFallbackSync]);
 
-  return { connectionState };
+  return { connectionState, isRefreshing, lastSyncedAt, refreshNow };
 }

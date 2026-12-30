@@ -6,18 +6,64 @@ import { MessageCircle, AlertCircle, ShieldAlert, CheckCircle2, ExternalLink, X,
 import type { PlayerMatchItem } from '@/services/playerDashboardService';
 import { buildWhatsAppMatchUrl } from '@/lib/utils/whatsapp';
 
+export interface OpponentWhatsAppMatchContext {
+  id: string;
+  opponentDisplayName: string | null;
+  opponentUsername: string;
+  opponentWhatsappNumber: string | null;
+  opponentWhatsappVerified: boolean;
+  tournamentName: string;
+  matchCode?: string | null;
+  matchPosition?: number | null;
+  liveRoomName?: string | null;
+  scheduledTime?: string | null;
+}
+
+export function buildOneVsOneWhatsAppContext(match: {
+  id: string;
+  match_code: string;
+  room_id?: string | null;
+  card?: { name?: string | null } | null;
+  opponent?: {
+    profile?: {
+      display_name?: string | null;
+      whatsapp_number?: string | null;
+      whatsapp_verified?: boolean | null;
+    } | null;
+  } | null;
+}): OpponentWhatsAppMatchContext {
+  const displayName = match.opponent?.profile?.display_name || null;
+  return {
+    id: match.id,
+    opponentDisplayName: displayName,
+    opponentUsername: displayName || 'Matched Player',
+    opponentWhatsappNumber: match.opponent?.profile?.whatsapp_number || null,
+    opponentWhatsappVerified: Boolean(match.opponent?.profile?.whatsapp_verified),
+    tournamentName: match.card?.name || '1v1 Arena',
+    matchCode: match.match_code,
+    liveRoomName: match.room_id || null,
+    scheduledTime: null,
+  };
+}
+
 interface OpponentWhatsAppButtonProps {
-  match: PlayerMatchItem;
+  match: PlayerMatchItem | OpponentWhatsAppMatchContext;
   yourName: string;
   className?: string;
+  nameClassName?: string;
   showIcon?: boolean;
+  align?: 'left' | 'right';
+  matchMode?: 'tournament' | '1v1';
 }
 
 export default function OpponentWhatsAppButton({
   match,
   yourName,
   className = '',
+  nameClassName = 'text-sm font-bold text-white',
   showIcon = true,
+  align = 'right',
+  matchMode = 'tournament',
 }: OpponentWhatsAppButtonProps) {
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
@@ -27,12 +73,16 @@ export default function OpponentWhatsAppButton({
     type: 'missing',
   });
 
+  const isOneVsOne = matchMode === '1v1';
   const opponentName = match.opponentDisplayName || match.opponentUsername || 'Opponent';
-  const matchIdentifier = match.matchPosition
-    ? `Match #${match.matchPosition}`
-    : match.liveRoomName
-    ? `Match #${match.liveRoomName}`
-    : `Match #${match.id.substring(0, 8).toUpperCase()}`;
+  const matchIdentifier =
+    'matchCode' in match && match.matchCode
+      ? match.matchCode
+      : match.matchPosition
+      ? `Match #${match.matchPosition}`
+      : match.liveRoomName
+      ? `Match #${match.liveRoomName}`
+      : `Match #${match.id.substring(0, 8).toUpperCase()}`;
 
   const hasWhatsappNumber = Boolean(match.opponentWhatsappNumber && match.opponentWhatsappNumber.trim().length > 0);
   const isWhatsappVerified = Boolean(match.opponentWhatsappVerified);
@@ -60,6 +110,7 @@ export default function OpponentWhatsAppButton({
       tournamentName: match.tournamentName,
       matchIdentifier,
       scheduledTime: match.scheduledTime,
+      matchMode,
     });
 
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -68,6 +119,8 @@ export default function OpponentWhatsAppButton({
   const closeModal = () => {
     setModalState((prev) => ({ ...prev, isOpen: false }));
   };
+
+  const isLeftAligned = align === 'left';
 
   return (
     <>
@@ -79,11 +132,15 @@ export default function OpponentWhatsAppButton({
             ? `Click to chat with ${opponentName} on WhatsApp`
             : `Click to view contact information for ${opponentName}`
         }
-        className={`group inline-flex items-center justify-end gap-1.5 max-w-full text-right transition-all duration-150 rounded-lg py-1 px-1.5 -mr-1.5 hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] cursor-pointer ${className}`}
+        className={`group inline-flex items-center ${
+          isLeftAligned ? 'justify-start text-left -ml-1.5' : 'justify-end text-right -mr-1.5'
+        } gap-1.5 max-w-full transition-all duration-150 rounded-lg py-1 px-1.5 hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] cursor-pointer ${className}`}
       >
-        <div className="min-w-0 flex flex-col items-end">
+        <div className={`min-w-0 flex flex-col ${isLeftAligned ? 'items-start' : 'items-end'}`}>
           <div className="flex items-center gap-1.5 max-w-full">
-            <span className="text-sm font-bold text-white group-hover:text-[#25D366] group-hover:underline underline-offset-2 truncate transition-colors duration-150">
+            <span
+              className={`${nameClassName} group-hover:text-[#25D366] group-hover:underline underline-offset-2 truncate transition-colors duration-150`}
+            >
               {opponentName}
             </span>
             {showIcon && (
@@ -176,15 +233,18 @@ export default function OpponentWhatsAppButton({
                 </p>
               )}
               <p>
-                Please coordinate your match schedule inside the official tournament room or alert the
-                tournament tournament admins.
+                {isOneVsOne
+                  ? 'Please coordinate your match inside your 1v1 Match Room or contact platform support if needed.'
+                  : 'Please coordinate your match schedule inside the official tournament room or alert the tournament admins.'}
               </p>
             </div>
 
             {/* Match Context Details Box */}
             <div className="p-3.5 rounded-2xl bg-[#182038] border border-white/10 text-xs space-y-2 text-white/80">
               <div className="flex items-center justify-between">
-                <span className="text-[#D9DCFF]/60 font-medium">Tournament:</span>
+                <span className="text-[#D9DCFF]/60 font-medium">
+                  {isOneVsOne ? 'Arena Tier:' : 'Tournament:'}
+                </span>
                 <span className="font-bold text-white truncate max-w-[200px]">
                   {match.tournamentName}
                 </span>
@@ -195,7 +255,9 @@ export default function OpponentWhatsAppButton({
               </div>
               {match.liveRoomName && (
                 <div className="flex items-center justify-between">
-                  <span className="text-[#D9DCFF]/60 font-medium">Assigned Live Room:</span>
+                  <span className="text-[#D9DCFF]/60 font-medium">
+                    {isOneVsOne ? 'Match Room:' : 'Assigned Live Room:'}
+                  </span>
                   <span className="font-mono font-bold text-[#25D366]">{match.liveRoomName}</span>
                 </div>
               )}
@@ -235,6 +297,7 @@ export default function OpponentWhatsAppButton({
                       tournamentName: match.tournamentName,
                       matchIdentifier,
                       scheduledTime: match.scheduledTime,
+                      matchMode,
                     });
                     window.open(url, '_blank', 'noopener,noreferrer');
                   }}

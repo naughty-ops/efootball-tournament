@@ -16,10 +16,14 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import type { OneVsOneMatchDetail, OneVsOneArenaStats } from '@/types/oneVsOne';
+import OpponentWhatsAppButton, {
+  buildOneVsOneWhatsAppContext,
+} from '@/components/dashboard/OpponentWhatsAppButton';
 
 interface OneVsOneHistorySectionProps {
   historyMatches: OneVsOneMatchDetail[];
   currentUserId: string;
+  userDisplayName?: string;
   stats?: OneVsOneArenaStats;
   showStatsSummary?: boolean;
   isLoading?: boolean;
@@ -34,6 +38,7 @@ type HistoryFilter = 'all' | 'wins' | 'losses' | 'draws' | 'archived';
 export default function OneVsOneHistorySection({
   historyMatches,
   currentUserId,
+  userDisplayName = 'Player',
   stats,
   showStatsSummary = true,
   isLoading = false,
@@ -336,25 +341,32 @@ export default function OneVsOneHistorySection({
                             : 'Matchmaking timed out (entry refunded)'}
                         </span>
                       ) : (
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-start gap-2 min-w-0">
                           {m.opponent?.profile?.avatar_url && (
                             <img
                               src={m.opponent.profile.avatar_url}
                               alt={m.opponent?.profile?.display_name || 'Verified Rival'}
-                              className="h-5 w-5 rounded-full object-cover border border-white/25 shrink-0"
+                              className="h-6 w-6 rounded-full object-cover border border-white/25 shrink-0 mt-0.5"
                             />
                           )}
-                          <span className="truncate">
-                            vs{' '}
-                            <span className="text-[#FFFF00]">
-                              {m.opponent?.profile?.display_name || 'Verified Rival'}
-                            </span>
+                          <div className="min-w-0 flex-1">
+                            {m.opponent ? (
+                              <OpponentWhatsAppButton
+                                align="left"
+                                matchMode="1v1"
+                                nameClassName="text-sm font-bold text-[#FFFF00]"
+                                yourName={userDisplayName}
+                                match={buildOneVsOneWhatsAppContext(m)}
+                              />
+                            ) : (
+                              <span className="text-[#FFFF00] truncate block">Verified Rival</span>
+                            )}
                             {m.opponent?.profile?.efootball_id && (
-                              <span className="text-[11px] font-mono text-white/50 ml-1.5">
-                                ({m.opponent.profile.efootball_id})
+                              <span className="text-[11px] font-mono text-white/50 block truncate">
+                                ID: {m.opponent.profile.efootball_id}
                               </span>
                             )}
-                          </span>
+                          </div>
                         </div>
                       )}
                     </div>

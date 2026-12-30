@@ -9,6 +9,7 @@ export interface MatchWhatsAppParams {
   tournamentName: string;
   matchIdentifier: string; // e.g. "Match #2" or "GLICH-RM-07"
   scheduledTime?: string | null;
+  matchMode?: 'tournament' | '1v1';
 }
 
 /**
@@ -81,6 +82,22 @@ export function generateMatchWhatsAppMessage(params: MatchWhatsAppParams): strin
     if (formattedTime) {
       timeLine = `\n🕒 Scheduled Time: ${formattedTime}`;
     }
+  }
+
+  if (params.matchMode === '1v1') {
+    return (
+      `Hey ${opponentName}! 👋⚽\n\n` +
+      `I'm ${yourName}, your opponent in **${tournamentName}** (1v1 Arena).\n\n` +
+      `Our 1v1 match details:\n` +
+      `⚔️ Match: ${matchId}\n` +
+      `🏆 Tier: ${tournamentName}\n` +
+      `👤 Player 1: ${yourName}\n` +
+      `👤 Opponent: ${opponentName}` +
+      dateLine +
+      timeLine +
+      `\n\nHey! Ready to play our 1v1 match? Please message me here so we can coordinate the eFootball room ID and complete it smoothly. 😊🎮\n\n` +
+      `Good luck, and see you on the pitch! 🔥`
+    );
   }
 
   return (

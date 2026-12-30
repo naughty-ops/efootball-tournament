@@ -17,6 +17,24 @@ export interface ServiceResult<T> {
 }
 
 /**
+ * Normalizes and validates WhatsApp contact availability identically to tournament matches.
+ */
+function resolveProfileWhatsAppFields(prof: any): {
+  whatsapp_number: string | null;
+  whatsapp_verified: boolean;
+} {
+  const raw = typeof prof?.whatsapp_number === 'string' ? prof.whatsapp_number.trim() : '';
+  const digits = raw && !raw.includes('@') ? raw.replace(/[^0-9]/g, '') : '';
+  const whatsapp_number = digits.length >= 7 && digits.length <= 15 ? raw : null;
+  const whatsapp_verified = Boolean(
+    prof?.whatsapp_verified === true ||
+      prof?.whatsapp_verification_status === 'verified' ||
+      (whatsapp_number && prof?.whatsapp_verification_status !== 'rejected')
+  );
+  return { whatsapp_number, whatsapp_verified };
+}
+
+/**
  * Fetches all currently active challenge cards for players to choose from.
  */
 export async function getActiveOneVsOneCards(
@@ -237,14 +255,26 @@ export async function getUserActiveOneVsOneMatch(
       .eq('match_id', matchId)
       .order('player_position', { ascending: true });
 
-    // 4. Fetch profiles for all players
+    // 4. Fetch profiles for all players (participants of this match only)
     const userIds = (playersData || []).map((p: any) => p.user_id);
     const { data: profiles } = await queryClient
       .from('profiles')
-      .select('id, display_name, efootball_id, avatar_url')
+      .select('id, display_name, efootball_id, avatar_url, whatsapp_number, whatsapp_verified, whatsapp_verification_status')
       .in('id', userIds);
 
-    const profileMap = new Map((profiles || []).map((p: any) => [p.id, p]));
+    const profileMap = new Map(
+      (profiles || []).map((p: any) => [
+        p.id,
+        {
+          id: p.id,
+          display_name: p.display_name,
+          efootball_id: p.efootball_id,
+          avatar_url: p.avatar_url,
+          whatsapp_verification_status: p.whatsapp_verification_status ?? null,
+          ...resolveProfileWhatsAppFields(p),
+        },
+      ])
+    );
 
     const players: OneVsOnePlayerInfo[] = (playersData || []).map((p: any) => ({
       id: p.id,
@@ -475,11 +505,23 @@ export async function getUserOneVsOneMatchHistory(
     const { data: profiles } = opponentUserIds.length > 0
       ? await queryClient
           .from('profiles')
-          .select('id, display_name, efootball_id, avatar_url')
+          .select('id, display_name, efootball_id, avatar_url, whatsapp_number, whatsapp_verified, whatsapp_verification_status')
           .in('id', opponentUserIds)
       : { data: [] };
 
-    const profileMap = new Map((profiles || []).map((p: any) => [p.id, p]));
+    const profileMap = new Map(
+      (profiles || []).map((p: any) => [
+        p.id,
+        {
+          id: p.id,
+          display_name: p.display_name,
+          efootball_id: p.efootball_id,
+          avatar_url: p.avatar_url,
+          whatsapp_verification_status: p.whatsapp_verification_status ?? null,
+          ...resolveProfileWhatsAppFields(p),
+        },
+      ])
+    );
 
     // Fetch settlements for these matches
     const { data: settlementsData } = await queryClient

@@ -23,6 +23,7 @@ import {
   X,
   Share2,
   RefreshCw,
+  Pencil,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -40,6 +41,10 @@ import OneVsOneDisputeModal from './OneVsOneDisputeModal';
 import OneVsOneCreditIssueModal from './OneVsOneCreditIssueModal';
 import ShareMatchModal from './ShareMatchModal';
 import MatchmakingInProgressBanner from './MatchmakingInProgressBanner';
+import OpponentWhatsAppButton, {
+  buildOneVsOneWhatsAppContext,
+} from '@/components/dashboard/OpponentWhatsAppButton';
+import type { RealtimeConnectionState } from '@/hooks/useRealtimeOneVsOneMatch';
 
 interface OneVsOneMatchRoomProps {
   match: OneVsOneMatchDetail;
@@ -48,6 +53,44 @@ interface OneVsOneMatchRoomProps {
   onQueueCancelled?: () => void;
   onBrowseLobby?: () => void;
   userDisplayName?: string;
+  connectionState?: RealtimeConnectionState;
+  isRefreshing?: boolean;
+  roomSyncStatus?: 'waiting' | 'received' | 'updated';
+}
+
+function RealtimeSyncBadge({
+  connectionState,
+  labelLive = 'Live',
+}: {
+  connectionState: RealtimeConnectionState;
+  labelLive?: string;
+}) {
+  const isLive = connectionState === 'CONNECTED' || connectionState === 'RECOVERED';
+  const isRetrying = connectionState === 'CONNECTING' || connectionState === 'RECONNECTING';
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+        isLive
+          ? 'bg-[#00E676]/10 border-[#00E676]/30 text-[#00E676]'
+          : isRetrying
+          ? 'bg-amber-500/10 border-amber-400/30 text-amber-300'
+          : 'bg-red-500/10 border-red-400/30 text-red-300'
+      }`}
+      title={`Realtime sync status: ${connectionState}`}
+    >
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${
+          isLive
+            ? 'bg-[#00E676] animate-pulse'
+            : isRetrying
+            ? 'bg-amber-300 animate-pulse'
+            : 'bg-red-400'
+        }`}
+      />
+      <span>{isLive ? labelLive : isRetrying ? 'Reconnecting...' : 'Fallback Sync'}</span>
+    </span>
+  );
 }
 
 export default function OneVsOneMatchRoom({
@@ -57,6 +100,9 @@ export default function OneVsOneMatchRoom({
   onQueueCancelled,
   onBrowseLobby,
   userDisplayName = 'Player',
+  connectionState = 'CONNECTED',
+  isRefreshing = false,
+  roomSyncStatus,
 }: OneVsOneMatchRoomProps) {
   const router = useRouter();
   // Matchmaking elapsed timer (when status is 'waiting')
@@ -71,6 +117,7 @@ export default function OneVsOneMatchRoom({
   const [roomIdInput, setRoomIdInput] = useState(match.room_id || '');
   const [roomPasswordInput, setRoomPasswordInput] = useState(match.room_password || '');
   const [isSubmittingRoom, setIsSubmittingRoom] = useState(false);
+  const [isEditingRoom, setIsEditingRoom] = useState(false);
   const [roomFormError, setRoomFormError] = useState<string | null>(null);
 
   // Ready state
@@ -98,10 +145,18 @@ export default function OneVsOneMatchRoom({
   const [copiedPassword, setCopiedPassword] = useState(false);
 
   const isPlayer1 = match.userPosition === 1 || match.status === 'waiting';
+  const canEditRoom =
+    isPlayer1 && ['room_submitted', 'ready', 'in_progress'].includes(match.status);
   const myPlayer = match.players.find((p) => p.user_id === currentUserId);
   const opponent = match.opponent;
   const isMyReady = myPlayer?.ready_status === 'ready';
   const isOpponentReady = opponent?.ready_status === 'ready';
+
+  const effectiveRoomStatus: 'waiting' | 'received' | 'updated' = !match.room_id
+    ? 'waiting'
+    : roomSyncStatus === 'updated'
+    ? 'updated'
+    : 'received';
 
   // Live timer for matchmaking in room (anchored to created_at & triggers cleanup on expiry)
   useEffect(() => {
@@ -215,7 +270,22 @@ export default function OneVsOneMatchRoom({
       return;
     }
 
+    setIsEditingRoom(false);
     onRefreshRequested();
+  };
+
+  const handleStartEditRoom = () => {
+    setRoomIdInput(match.room_id || '');
+    setRoomPasswordInput(match.room_password || '');
+    setRoomFormError(null);
+    setIsEditingRoom(true);
+  };
+
+  const handleCancelEditRoom = () => {
+    setRoomIdInput(match.room_id || '');
+    setRoomPasswordInput(match.room_password || '');
+    setRoomFormError(null);
+    setIsEditingRoom(false);
   };
 
   const handleConfirmReady = async () => {
@@ -658,9 +728,13 @@ export default function OneVsOneMatchRoom({
                 </div>
                 <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider block">Opponent</span>
-                  <span className="text-sm sm:text-base md:text-lg font-black font-display uppercase tracking-wider text-[#FFFF00] block truncate">
-                    {opponent?.profile?.display_name || 'Matched Player'}
-                  </span>
+                  <OpponentWhatsAppButton
+                    align="left"
+                    matchMode="1v1"
+                    nameClassName="text-sm sm:text-base md:text-lg font-black font-display uppercase tracking-wider text-[#FFFF00]"
+                    yourName={myPlayer?.profile?.display_name || userDisplayName || 'Player'}
+                    match={buildOneVsOneWhatsAppContext(match)}
+                  />
                   {opponent?.profile?.efootball_id ? (
                     <span className="text-xs font-mono text-white/80 block truncate">
                       {opponent.profile.efootball_id}
@@ -876,14 +950,22 @@ export default function OneVsOneMatchRoom({
       {/* 3. STEP A: Room Details Section */}
       {match.status === 'matched' && isPlayer1 && (
         <Card className="rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-white/15 p-6 sm:p-8 text-white shadow-xl space-y-5">
-          <div>
-            <h3 className="text-lg font-black font-display uppercase tracking-wider text-white flex items-center gap-2">
-              <KeyRound className="h-5 w-5 text-[#FFFF00]" />
-              <span>Host Action: Create eFootball Room</span>
-            </h3>
-            <p className="text-xs text-white/70 mt-1">
-              You are Player 1. Open the eFootball app, create a Friend Match room, and enter the details below.
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-black font-display uppercase tracking-wider text-white flex items-center gap-2">
+                <KeyRound className="h-5 w-5 text-[#FFFF00]" />
+                <span>Host Action: Create eFootball Room</span>
+              </h3>
+              <p className="text-xs text-white/70 mt-1">
+                You are Player 1. Open the eFootball app, create a Friend Match room, and enter the details below.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/15 border border-amber-400/35 text-amber-300">
+                Waiting for Room ID
+              </span>
+              <RealtimeSyncBadge connectionState={connectionState} />
+            </div>
           </div>
 
           <form onSubmit={handleRoomSubmit} className="space-y-4 max-w-md">
@@ -935,7 +1017,14 @@ export default function OneVsOneMatchRoom({
       )}
 
       {match.status === 'matched' && !isPlayer1 && (
-        <Card className="rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-white/15 p-6 sm:p-8 text-white shadow-xl text-center space-y-3">
+        <Card className="rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-white/15 p-6 sm:p-8 text-white shadow-xl text-center space-y-4">
+          <div className="flex items-center justify-center gap-2 flex-wrap">
+            <span className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5" />
+              <span>Waiting for Room ID</span>
+            </span>
+            <RealtimeSyncBadge connectionState={connectionState} labelLive="Live Auto-Sync" />
+          </div>
           <div className="h-12 w-12 rounded-full bg-[#FF168B]/15 border border-[#FF168B]/35 flex items-center justify-center mx-auto text-[#FF168B] shadow-sm shadow-pink-500/20">
             <Clock className="h-6 w-6 animate-pulse text-[#FF168B]" />
           </div>
@@ -945,6 +1034,19 @@ export default function OneVsOneMatchRoom({
           <p className="text-xs text-white/70 max-w-md mx-auto leading-relaxed">
             Player 1 is currently launching eFootball and creating the game room. Credentials will appear here automatically.
           </p>
+          <div className="pt-1 flex justify-center">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onRefreshRequested}
+              disabled={isRefreshing}
+              className="rounded-full border-white/25 bg-white/5 hover:bg-white/15 text-white text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-[#FFFF00]' : ''}`} />
+              <span>{isRefreshing ? 'Refreshing...' : 'Refresh Room'}</span>
+            </Button>
+          </div>
         </Card>
       )}
 
@@ -952,72 +1054,195 @@ export default function OneVsOneMatchRoom({
       {match.room_id && (
         <Card className="rounded-[28px] bg-gradient-to-b from-[#0A0A70] to-[#070748] border border-white/15 p-6 sm:p-7 text-white shadow-xl space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-xs font-black uppercase tracking-wider text-[#FF168B] bg-[#FF168B]/15 border border-[#FF168B]/35 px-3 py-1 rounded-full flex items-center gap-1.5 shadow-sm shadow-pink-500/20">
-              <ShieldCheck className="h-4 w-4 shrink-0" />
-              <span>eFootball Game Room Credentials</span>
-            </span>
-            <span className="text-[11px] text-white/60">Private to participants</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Room ID Box */}
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2 min-w-0">
-              <div className="min-w-0 flex-1">
-                <span className="text-[10px] font-bold text-white/50 uppercase block">Room ID</span>
-                <span className="text-lg sm:text-2xl font-black font-mono text-[#FFFF00] tracking-wide break-all block">
-                  {match.room_id}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-black uppercase tracking-wider text-[#FF168B] bg-[#FF168B]/15 border border-[#FF168B]/35 px-3 py-1 rounded-full flex items-center gap-1.5 shadow-sm shadow-pink-500/20">
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span>eFootball Game Room Credentials</span>
+              </span>
+              <span
+                className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border flex items-center gap-1 ${
+                  effectiveRoomStatus === 'updated'
+                    ? 'bg-cyan-500/15 border-cyan-400/40 text-cyan-300'
+                    : 'bg-[#00E676]/15 border-[#00E676]/35 text-[#00E676]'
+                }`}
+              >
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                <span>
+                  {effectiveRoomStatus === 'updated' ? 'Room Details Updated' : 'Room ID Received'}
                 </span>
-              </div>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <RealtimeSyncBadge connectionState={connectionState} />
               <Button
+                type="button"
                 size="sm"
                 variant="ghost"
-                onClick={() => copyToClipboard(match.room_id!, 'id')}
-                className="rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/10 gap-1.5 cursor-pointer shrink-0"
+                onClick={onRefreshRequested}
+                disabled={isRefreshing}
+                title="Manually refresh room credentials"
+                className="rounded-full text-[11px] font-bold text-white/80 hover:text-white hover:bg-white/10 h-7 px-2.5 gap-1 cursor-pointer"
               >
-                {copiedRoomId ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[#00E676]" />
-                    <span className="text-[#00E676] font-bold">Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copy</span>
-                  </>
-                )}
+                <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin text-[#FFFF00]' : ''}`} />
+                <span>{isRefreshing ? 'Syncing' : 'Refresh'}</span>
               </Button>
-            </div>
-
-            {/* Room Password Box */}
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2 min-w-0">
-              <div className="min-w-0 flex-1">
-                <span className="text-[10px] font-bold text-white/50 uppercase block">Room Password</span>
-                <span className="text-lg sm:text-2xl font-black font-mono text-[#FFFF00] tracking-wide break-all block">
-                  {match.room_password || 'None'}
-                </span>
-              </div>
-              {match.room_password && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => copyToClipboard(match.room_password!, 'pass')}
-                  className="rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/10 gap-1.5 cursor-pointer shrink-0"
-                >
-                  {copiedPassword ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-[#00E676]" />
-                      <span className="text-[#00E676] font-bold">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </Button>
-              )}
+              <span className="text-[11px] text-white/50 hidden sm:inline">Private to participants</span>
             </div>
           </div>
+
+          {canEditRoom && isEditingRoom ? (
+            <form onSubmit={handleRoomSubmit} className="space-y-4 rounded-2xl bg-white/5 border border-[#FFFF00]/30 p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black uppercase tracking-wider text-[#FFFF00] flex items-center gap-1.5">
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit Room Credentials</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelEditRoom}
+                  disabled={isSubmittingRoom}
+                  className="text-xs font-bold text-white/60 hover:text-white transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-black uppercase text-white/80 block">
+                    eFootball Room ID
+                  </label>
+                  <Input
+                    type="text"
+                    required
+                    autoFocus
+                    value={roomIdInput}
+                    onChange={(e) => setRoomIdInput(e.target.value)}
+                    placeholder="e.g. 12345678"
+                    className="bg-[#07073B] border-white/25 text-white rounded-xl h-11 focus:border-[#FFFF00]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-black uppercase text-white/80 block">
+                    Room Password (Optional)
+                  </label>
+                  <Input
+                    type="text"
+                    value={roomPasswordInput}
+                    onChange={(e) => setRoomPasswordInput(e.target.value)}
+                    placeholder="e.g. 1234"
+                    className="bg-[#07073B] border-white/25 text-white rounded-xl h-11 focus:border-[#FFFF00]"
+                  />
+                </div>
+              </div>
+
+              {roomFormError && (
+                <p className="text-xs text-red-400 font-bold">{roomFormError}</p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button
+                  type="submit"
+                  disabled={isSubmittingRoom || !roomIdInput.trim()}
+                  className="rounded-full text-xs font-black uppercase tracking-wider bg-[#FFFF00] hover:bg-[#E6E600] text-[#08088F] h-10 px-6 shadow-md shadow-yellow-500/20 active:scale-95 transition-all cursor-pointer"
+                >
+                  {isSubmittingRoom ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#08088F] mr-1.5" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Room ID</span>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCancelEditRoom}
+                  disabled={isSubmittingRoom}
+                  className="rounded-full border-white/25 bg-white/5 hover:bg-white/15 text-white text-xs font-bold h-10 px-5 cursor-pointer"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Room ID Box */}
+              <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-bold text-white/50 uppercase block">Room ID</span>
+                  <span className="text-lg sm:text-2xl font-black font-mono text-[#FFFF00] tracking-wide break-all block">
+                    {match.room_id}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {canEditRoom && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={handleStartEditRoom}
+                      title="Edit Room ID & Password"
+                      className="rounded-full text-xs font-bold text-[#FFFF00]/90 hover:text-[#FFFF00] hover:bg-[#FFFF00]/10 gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => copyToClipboard(match.room_id!, 'id')}
+                    className="rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/10 gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {copiedRoomId ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#00E676]" />
+                        <span className="text-[#00E676] font-bold">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+
+              {/* Room Password Box */}
+              <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-bold text-white/50 uppercase block">Room Password</span>
+                  <span className="text-lg sm:text-2xl font-black font-mono text-[#FFFF00] tracking-wide break-all block">
+                    {match.room_password || 'None'}
+                  </span>
+                </div>
+                {match.room_password && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => copyToClipboard(match.room_password!, 'pass')}
+                    className="rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/10 gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {copiedPassword ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#00E676]" />
+                        <span className="text-[#00E676] font-bold">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Kickoff Alert Banner when both players ready */}
           {isMyReady && isOpponentReady && (match.status === 'room_submitted' || match.status === 'ready') && (

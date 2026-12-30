@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { queryKeys } from '@/lib/query/queryKeys';
 import {
   Swords,
   Trophy,
@@ -80,14 +82,55 @@ export default function OneVsOneArenaView({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const activeMatchQueryKey = useMemo(
+    () => queryKeys.oneVsOne.activeMatch(currentUserId),
+    [currentUserId]
+  );
 
-  const [activeMatch, setActiveMatch] = useState<OneVsOneMatchDetail | null>(initialActiveMatch);
   const [arenaModeTab, setArenaModeTab] = useState<'1v1' | 'super4' | 'super8' | 'history'>('1v1');
   const [availableMatches, setAvailableMatches] = useState<AvailableWaitingMatch[]>(initialAvailableMatches);
   const [liveHistory, setLiveHistory] = useState<OneVsOneMatchDetail[]>(historyMatches);
   const [liveHistoryError, setLiveHistoryError] = useState<string | null>(historyError);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isCancellingFromLobby, setIsCancellingFromLobby] = useState(false);
+  const [roomSyncStatus, setRoomSyncStatus] = useState<'waiting' | 'received' | 'updated'>(() =>
+    initialActiveMatch?.room_id ? 'received' : 'waiting'
+  );
+  const lastRoomSnapshotRef = useRef<{
+    matchId: string | null;
+    roomId: string | null;
+    roomPassword: string | null;
+  }>({
+    matchId: initialActiveMatch?.id ?? null,
+    roomId: initialActiveMatch?.room_id ?? null,
+    roomPassword: initialActiveMatch?.room_password ?? null,
+  });
+
+  const {
+    data: activeMatch = initialActiveMatch,
+    isFetching: isQueryFetchingMatch,
+    refetch: refetchActiveMatchQuery,
+  } = useQuery<OneVsOneMatchDetail | null>({
+    queryKey: activeMatchQueryKey,
+    queryFn: async () => {
+      const res = await getActiveMatchAction();
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to sync active 1v1 match');
+      }
+      return res.data ?? null;
+    },
+    initialData: initialActiveMatch,
+    staleTime: 10 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: true,
+  });
+
+  const activeMatchRef = useRef<OneVsOneMatchDetail | null>(activeMatch);
+  useEffect(() => {
+    activeMatchRef.current = activeMatch;
+  }, [activeMatch]);
 
   // UI state
   const [localEligible, setLocalEligible] = useState(isEligible);
@@ -127,11 +170,17 @@ export default function OneVsOneArenaView({
   });
 
   useEffect(() => {
-    setActiveMatch(initialActiveMatch);
-    if (!initialActiveMatch) {
-      setBrowsingLobby(false);
+    if (initialActiveMatch) {
+      const cached = queryClient.getQueryData<OneVsOneMatchDetail | null>(activeMatchQueryKey);
+      const cachedUpdated = cached?.updated_at ? new Date(cached.updated_at).getTime() : 0;
+      const propUpdated = initialActiveMatch.updated_at
+        ? new Date(initialActiveMatch.updated_at).getTime()
+        : 0;
+      if (!cached || cached.id !== initialActiveMatch.id || propUpdated > cachedUpdated) {
+        queryClient.setQueryData(activeMatchQueryKey, initialActiveMatch);
+      }
     }
-  }, [initialActiveMatch]);
+  }, [initialActiveMatch, queryClient, activeMatchQueryKey]);
 
   useEffect(() => {
     setAvailableMatches(initialAvailableMatches);
@@ -176,7 +225,35 @@ export default function OneVsOneArenaView({
     }
   };
 
-  const isSyncingActiveMatchRef = useRef(false);
+  const reconcileRoomSyncStatus = useCallback((nextMatch: OneVsOneMatchDetail | null) => {
+    if (!nextMatch || !nextMatch.room_id) {
+      lastRoomSnapshotRef.current = {
+        matchId: nextMatch?.id ?? null,
+        roomId: null,
+        roomPassword: null,
+      };
+      setRoomSyncStatus('waiting');
+      return;
+    }
+
+    const prev = lastRoomSnapshotRef.current;
+    const nextPass = nextMatch.room_password ?? '';
+    const prevPass = prev.roomPassword ?? '';
+
+    if (prev.matchId !== nextMatch.id) {
+      setRoomSyncStatus('received');
+    } else if (!prev.roomId) {
+      setRoomSyncStatus('received');
+    } else if (prev.roomId !== nextMatch.room_id || prevPass !== nextPass) {
+      setRoomSyncStatus('updated');
+    }
+
+    lastRoomSnapshotRef.current = {
+      matchId: nextMatch.id,
+      roomId: nextMatch.room_id,
+      roomPassword: nextMatch.room_password ?? '',
+    };
+  }, []);
 
   const refreshAvailableMatches = useCallback(async () => {
     try {
@@ -207,47 +284,88 @@ export default function OneVsOneArenaView({
     }
   }, []);
 
-  // Synchronize active match data with sub-50ms targeted execution
-  // Eliminates full-page router.refresh() cascades while preserving authoritative state
+  // Synchronize active match data with TanStack Query deduplication (zero dropped updates)
   const syncActiveMatch = useCallback(async () => {
-    if (isSyncingActiveMatchRef.current) return;
-    isSyncingActiveMatchRef.current = true;
-
     try {
-      const res = await getActiveMatchAction();
-      if (res.success) {
-        const fresh = res.data ?? null;
-        setActiveMatch((prev) => {
-          // If match record was removed/ended on server:
-          if (!fresh) {
-            // If transitioning from an active match to null (completed/cancelled),
-            // dispatch targeted updates for history, lobby, and wallet balances.
-            if (prev) {
-              void refreshAvailableMatches();
-              void refreshHistory();
-              router.refresh();
-            }
-            return null;
-          }
+      const previousMatch = activeMatchRef.current;
+      const result = await refetchActiveMatchQuery();
+      if (result.status !== 'success') return;
 
-          // Race condition prevention: Never overwrite newer client state with older payload
-          if (prev && prev.id === fresh.id) {
-            const prevTime = new Date(prev.updated_at || 0).getTime();
-            const freshTime = new Date(fresh.updated_at || 0).getTime();
-            if (freshTime < prevTime) {
-              return prev;
-            }
-          }
-
-          return fresh;
-        });
+      const fresh = result.data ?? null;
+      if (!fresh) {
+        if (previousMatch) {
+          setBrowsingLobby(false);
+          void refreshAvailableMatches();
+          void refreshHistory();
+          router.refresh();
+        }
+        reconcileRoomSyncStatus(null);
+        return;
       }
+
+      if (
+        previousMatch &&
+        previousMatch.id === fresh.id &&
+        new Date(fresh.updated_at || 0).getTime() < new Date(previousMatch.updated_at || 0).getTime()
+      ) {
+        queryClient.setQueryData(activeMatchQueryKey, previousMatch);
+        return;
+      }
+
+      reconcileRoomSyncStatus(fresh);
     } catch (err) {
       console.warn('[OneVsOneArenaView] Error syncing active match:', err);
-    } finally {
-      isSyncingActiveMatchRef.current = false;
     }
-  }, [router, refreshAvailableMatches, refreshHistory]);
+  }, [
+    refetchActiveMatchQuery,
+    queryClient,
+    activeMatchQueryKey,
+    refreshAvailableMatches,
+    refreshHistory,
+    router,
+    reconcileRoomSyncStatus,
+  ]);
+
+  // Apply immediate Postgres Realtime changes (including Room ID & Password) to TanStack Query cache
+  const handleRealtimeMatchRow = useCallback(
+    (newRow: Record<string, any>) => {
+      if (!newRow || !newRow.id) return;
+      const terminalStatuses = ['completed', 'cancelled', 'expired', 'void'];
+      if (terminalStatuses.includes(newRow.status)) {
+        return;
+      }
+
+      let updatedSnapshot: OneVsOneMatchDetail | null = null;
+      queryClient.setQueryData<OneVsOneMatchDetail | null>(activeMatchQueryKey, (prev) => {
+        if (!prev || prev.id !== newRow.id) return prev;
+        updatedSnapshot = {
+          ...prev,
+          room_id: newRow.room_id !== undefined ? newRow.room_id : prev.room_id,
+          room_password:
+            newRow.room_password !== undefined ? newRow.room_password : prev.room_password,
+          room_submitted_by:
+            newRow.room_submitted_by !== undefined
+              ? newRow.room_submitted_by
+              : prev.room_submitted_by,
+          room_submitted_at:
+            newRow.room_submitted_at !== undefined
+              ? newRow.room_submitted_at
+              : prev.room_submitted_at,
+          status: newRow.status ?? prev.status,
+          version: newRow.version ?? prev.version,
+          paused_at: newRow.paused_at !== undefined ? newRow.paused_at : prev.paused_at,
+          pause_reason: newRow.pause_reason !== undefined ? newRow.pause_reason : prev.pause_reason,
+          updated_at: newRow.updated_at ?? prev.updated_at,
+        };
+        return updatedSnapshot;
+      });
+
+      if (updatedSnapshot) {
+        reconcileRoomSyncStatus(updatedSnapshot);
+      }
+    },
+    [queryClient, activeMatchQueryKey, reconcileRoomSyncStatus]
+  );
 
   // Ensure active queue & open matches reconcile on mount even if router cache was stale
   useEffect(() => {
@@ -259,10 +377,15 @@ export default function OneVsOneArenaView({
   }, [syncActiveMatch, refreshAvailableMatches]);
 
   // Subscribe to Realtime updates on active match with automatic backoff reconnection
-  useRealtimeOneVsOneMatch({
+  const {
+    connectionState: realtimeConnectionState,
+    isRefreshing: isRealtimeRefreshing,
+    refreshNow: refreshMatchNow,
+  } = useRealtimeOneVsOneMatch({
     matchId: activeMatch?.id,
     userId: currentUserId,
     onUpdate: syncActiveMatch,
+    onMatchRowUpdate: handleRealtimeMatchRow,
   });
 
   // User-scoped Realtime listener: reconciles Active Match & Match History whenever
@@ -356,7 +479,7 @@ export default function OneVsOneArenaView({
     setBrowsingLobby(false);
 
     if (data.status === 'waiting') {
-      setActiveMatch({
+      const optimisticWaitingMatch: OneVsOneMatchDetail = {
         id: data.matchId,
         match_code: data.matchCode || '1V1-MATCH',
         card_id: data.cardId,
@@ -396,7 +519,9 @@ export default function OneVsOneArenaView({
         opponent: null,
         userPosition: 1,
         result: null,
-      });
+      };
+      queryClient.setQueryData(activeMatchQueryKey, optimisticWaitingMatch);
+      reconcileRoomSyncStatus(optimisticWaitingMatch);
     }
 
     // Always hydrate authoritative server state (crucial when status === 'matched' for Player 2!)
@@ -406,7 +531,8 @@ export default function OneVsOneArenaView({
   };
 
   const handleQueueCancelled = async () => {
-    setActiveMatch(null);
+    queryClient.setQueryData(activeMatchQueryKey, null);
+    reconcileRoomSyncStatus(null);
     setBrowsingLobby(false);
     await Promise.all([refreshAvailableMatches(), refreshHistory()]);
     router.refresh();
@@ -739,7 +865,10 @@ export default function OneVsOneArenaView({
               match={activeMatch}
               currentUserId={currentUserId}
               userDisplayName={userDisplayName}
-              onRefreshRequested={syncActiveMatch}
+              connectionState={realtimeConnectionState}
+              isRefreshing={isRealtimeRefreshing || isQueryFetchingMatch}
+              roomSyncStatus={roomSyncStatus}
+              onRefreshRequested={() => void refreshMatchNow()}
               onQueueCancelled={handleQueueCancelled}
               onBrowseLobby={() => setBrowsingLobby(true)}
             />
@@ -975,6 +1104,7 @@ export default function OneVsOneArenaView({
             <OneVsOneHistorySection
               historyMatches={liveHistory}
               currentUserId={currentUserId}
+              userDisplayName={userDisplayName}
               stats={stats}
               showStatsSummary={false}
               isLoading={isLoadingHistory}
@@ -1067,6 +1197,7 @@ export default function OneVsOneArenaView({
           <OneVsOneHistorySection
             historyMatches={liveHistory}
             currentUserId={currentUserId}
+            userDisplayName={userDisplayName}
             stats={stats}
             showStatsSummary={true}
             isLoading={isLoadingHistory}
